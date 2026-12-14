@@ -1,0 +1,33 @@
+# Local assessment materials and generated outputs
+/Artists Equity - Camera Change Detection Assessment (1).docx
+/Artists_Equity_Design_Plan.md
+/Artists_Equity_Design_Plan(1).md
+/plan.md
+/uploads/
+/exports/
+/logs/
+*.log
+*.[pP][dD][fF]
+*.[xX][lL][sS][xX]
+!/backend/tests/fixtures/synthetic/**/*.[pP][dD][fF]
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+/.secrets/
+
+# Dependencies, builds, and test output
+node_modules/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+.coverage
+htmlcov/
+coverage/
+playwright-report/
+test-results/
+.DS_Store

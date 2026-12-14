@@ -1,0 +1,87 @@
+services:
+  app:
+    build:
+      context: .
+      target: app
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
+      WORKSPACE_IDLE_SECONDS: "${WORKSPACE_IDLE_SECONDS:-3600}"
+    depends_on:
+      clamav:
+        condition: service_healthy
+      parser:
+        condition: service_healthy
+    networks:
+      - web
+      - scanner
+    tmpfs:
+      - /tmp:size=48m,noexec,nosuid,nodev,mode=1777
+    volumes:
+      - type: volume
+        source: parser_socket
+        target: /run/pdf-parser
+        read_only: true
+        volume:
+          nocopy: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+  parser:
+    build:
+      context: .
+      target: parser
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 32
+    volumes:
+      - parser_socket:/run/pdf-parser
+    tmpfs:
+      - /tmp:size=8m,noexec,nosuid,nodev,mode=1777
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/run/pdf-parser/parser.sock'); s.close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+  clamav:
+    image: clamav/clamav:1.5
+    platform: linux/amd64
+    environment:
+      CLAMD_STARTUP_TIMEOUT: "120"
+      CLAMD_CONF_StreamMaxLength: 10M
+      CLAMD_CONF_MaxFileSize: 10M
+      CLAMD_CONF_MaxScanSize: 50M
+      CLAMD_CONF_MaxScanTime: "15000"
+      CLAMD_CONF_AlertExceedsMax: "yes"
+      CLAMD_CONF_FailIfCvdOlderThan: "7"
+      CLAMD_CONF_OfficialDatabaseOnly: "yes"
+    mem_limit: 3g
+    networks:
+      - scanner
+      - signature_updates
+    volumes:
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 120s
+
+networks:
+  web:
+  scanner:
+    internal: true
+  signature_updates:
+
+volumes:
+  parser_socket:
+  clamav_db:

@@ -1,0 +1,29 @@
+FROM node:24-bookworm-slim AS frontend
+WORKDIR /project/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM ghcr.io/astral-sh/uv:0.11.20 AS uv
+
+FROM python:3.14-slim-bookworm AS backend
+ENV PATH="/project/backend/.venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+WORKDIR /project/backend
+COPY --from=uv /uv /usr/local/bin/uv
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --locked --no-dev
+COPY backend/app/ ./app/
+
+FROM backend AS parser
+RUN install -d -m 0700 -o 10001 -g 10001 /run/pdf-parser
+USER 10001:10001
+CMD ["python", "-m", "app.parser_transport"]
+
+FROM backend AS app
+COPY --from=frontend /project/frontend/dist /project/frontend/dist
+USER 10001:10001
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,0 +1,53 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #f7f4ec;
+  background: #151617;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  box-sizing: border-box;
+  max-width: 70rem;
+  margin: auto;
+  padding: clamp(3rem, 12vw, 9rem) clamp(1.5rem, 6vw, 4rem);
+}
+
+.brand {
+  margin: 0 0 0.75rem;
+  color: #d3b775;
+  font-weight: 650;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2.25rem, 7vw, 5rem);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1.5rem 0 0;
+  color: #b9bdc3;
+}
+
+.connection::before {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.connection[data-state="connected"] {
+  color: #a7d7ac;
+}
+
+.connection[data-state="unavailable"] {
+  color: #ffb4aa;
+}

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.20"
+      - name: Type-check and build the frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Test the backend
+        working-directory: backend
+        run: uv run --locked pytest
+      - name: Verify the production container
+        run: |
+          docker compose up --build --wait --wait-timeout 220
+          curl --fail --silent --show-error http://127.0.0.1:8000/ | grep -F 'Camera Change Review'
+          test "$(curl --fail --silent --show-error http://127.0.0.1:8000/api/health)" = '{"status":"ok"}'
+          test "$(curl --fail --silent --show-error http://127.0.0.1:8000/healthz)" = '{"status":"ok"}'
+          python backend/tests/smoke_compose.py
+      - name: Stop the container
+        if: always()
+        run: docker compose down

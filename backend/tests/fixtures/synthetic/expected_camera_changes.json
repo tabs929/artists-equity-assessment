@@ -1,0 +1,277 @@
+{
+  "screenplay": {
+    "split": "tuning",
+    "events": [
+      {
+        "category": "scene_heading",
+        "spans": [
+          {
+            "page": 1,
+            "start": 0,
+            "end": 25,
+            "excerpt": "INT. PARKED VAN - MORNING"
+          }
+        ],
+        "to_location": "parked van"
+      },
+      {
+        "category": "focus_change",
+        "spans": [
+          {
+            "page": 1,
+            "start": 26,
+            "end": 51,
+            "excerpt": "Nora steps out of the van"
+          }
+        ],
+        "subject": "Nora"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 1,
+            "start": 53,
+            "end": 70,
+            "excerpt": "crosses the lobby"
+          }
+        ],
+        "from_location": "parked van",
+        "to_location": "lobby"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 1,
+            "start": 76,
+            "end": 103,
+            "excerpt": "enters the service elevator"
+          }
+        ],
+        "from_location": "lobby",
+        "to_location": "service elevator"
+      },
+      {
+        "category": "subject_change",
+        "spans": [
+          {
+            "page": 1,
+            "start": 105,
+            "end": 139,
+            "excerpt": "She holds the elevator doors while"
+          },
+          {
+            "page": 2,
+            "start": 0,
+            "end": 48,
+            "excerpt": "a courier squeezes inside carrying a blue crate."
+          }
+        ],
+        "subject": "courier"
+      },
+      {
+        "category": "transition",
+        "spans": [
+          {
+            "page": 2,
+            "start": 49,
+            "end": 56,
+            "excerpt": "CUT TO:"
+          }
+        ]
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 2,
+            "start": 57,
+            "end": 121,
+            "excerpt": "RECEIVING BAY Nora rolls the crate onto the receiving bay floor."
+          }
+        ],
+        "to_location": "receiving bay"
+      }
+    ],
+    "hard_negatives": [
+      {
+        "reason": "Dialogue describes an off-screen visit.",
+        "span": {
+          "page": 2,
+          "start": 127,
+          "end": 165,
+          "excerpt": "My sister was at the marina yesterday."
+        }
+      }
+    ]
+  },
+  "prose": {
+    "split": "tuning",
+    "events": [
+      {
+        "category": "focus_change",
+        "spans": [
+          {
+            "page": 1,
+            "start": 36,
+            "end": 65,
+            "excerpt": "Nora climbs down from the van"
+          }
+        ],
+        "subject": "Nora"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 1,
+            "start": 67,
+            "end": 89,
+            "excerpt": "walks across the lobby"
+          }
+        ],
+        "from_location": "parked van",
+        "to_location": "lobby"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 1,
+            "start": 95,
+            "end": 122,
+            "excerpt": "boards the service elevator"
+          }
+        ],
+        "from_location": "lobby",
+        "to_location": "service elevator"
+      },
+      {
+        "category": "subject_change",
+        "spans": [
+          {
+            "page": 1,
+            "start": 124,
+            "end": 151,
+            "excerpt": "She holds the doors open as"
+          },
+          {
+            "page": 2,
+            "start": 0,
+            "end": 52,
+            "excerpt": "a courier slips into the elevator with a blue crate."
+          }
+        ],
+        "subject": "courier"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 2,
+            "start": 53,
+            "end": 96,
+            "excerpt": "The delivery continues in the receiving bay"
+          }
+        ],
+        "to_location": "receiving bay"
+      }
+    ],
+    "hard_negatives": [
+      {
+        "reason": "Dialogue describes an off-screen visit.",
+        "span": {
+          "page": 2,
+          "start": 141,
+          "end": 181,
+          "excerpt": "My sister spent yesterday at the marina,"
+        }
+      }
+    ]
+  },
+  "holdout": {
+    "split": "holdout",
+    "events": [
+      {
+        "category": "focus_change",
+        "spans": [
+          {
+            "page": 1,
+            "start": 52,
+            "end": 96,
+            "excerpt": "Nora puts both feet on the pavement outside."
+          }
+        ],
+        "subject": "Nora"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 1,
+            "start": 97,
+            "end": 126,
+            "excerpt": "She strides through the lobby"
+          }
+        ],
+        "from_location": "parked van",
+        "to_location": "lobby"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 1,
+            "start": 127,
+            "end": 142,
+            "excerpt": "and reaches for"
+          },
+          {
+            "page": 2,
+            "start": 0,
+            "end": 42,
+            "excerpt": "the service lift doors, then steps inside."
+          }
+        ],
+        "from_location": "lobby",
+        "to_location": "service elevator"
+      },
+      {
+        "category": "subject_change",
+        "spans": [
+          {
+            "page": 2,
+            "start": 43,
+            "end": 98,
+            "excerpt": "A courier joins her, a blue crate wedged under his arm."
+          }
+        ],
+        "subject": "courier"
+      },
+      {
+        "category": "location_shift",
+        "spans": [
+          {
+            "page": 2,
+            "start": 137,
+            "end": 173,
+            "excerpt": "they are on the receiving bay floor."
+          }
+        ],
+        "to_location": "receiving bay"
+      }
+    ],
+    "hard_negatives": [
+      {
+        "reason": "Dialogue describes an off-screen visit.",
+        "span": {
+          "page": 2,
+          "start": 175,
+          "end": 219,
+          "excerpt": "Yesterday my sister went down to the marina,"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+.git
+.github
+plan.md
+Artists_Equity_Design_Plan*.md
+Artists_Equity_Design_Plan*.docx
+Artists Equity - Camera Change Detection Assessment (1).docx
+uploads
+exports
+logs
+**/.secrets
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.env
+**/.env.*
+**/*.[pP][dD][fF]
+**/*.[xX][lL][sS][xX]
