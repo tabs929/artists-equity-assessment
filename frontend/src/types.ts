@@ -74,4 +74,5 @@ export interface WorkspaceJob {
   error_summary: string | null;
   error_code: string | null;
   error_page: number | null;
+  detection_source: "sample" | "unavailable" | null;
 }

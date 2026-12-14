@@ -2,6 +2,7 @@ import asyncio
 import os
 
 from fastapi import APIRouter, Request, Response
+from pydantic import ValidationError
 from python_multipart.exceptions import MultipartParseError
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -10,15 +11,18 @@ from starlette.responses import JSONResponse
 
 from .ingest import validate_pdf_upload
 from .ingest_errors import MAX_PDF_BYTES, IngestError
-from .jobs import JobService
-from .models import WorkspaceJob
+from .jobs import REVIEWABLE_STATUSES, JobService, ReviewConflict
+from .models import ReviewEdit, WorkspaceJob
+from .workbook import build_workbook
 
 SESSION_COOKIE = "artists_equity_session"
 MAX_REQUEST_BYTES = MAX_PDF_BYTES + 64 * 1024
+MAX_EDIT_BYTES = 64 * 1024
 NO_STORE = {"Cache-Control": "no-store"}
 
 ERROR_STATUS = {
     "PDF_TOO_LARGE": 413,
+    "EDIT_TOO_LARGE": 413,
     "PDF_INVALID_SIGNATURE": 415,
     "UNSUPPORTED_UPLOAD": 415,
     "UPLOAD_TIMEOUT": 408,
@@ -37,31 +41,39 @@ def job_not_found() -> JSONResponse:
     return problem("JOB_NOT_FOUND", "This script workspace is unavailable.", 404)
 
 
-async def read_pdf(request: Request) -> bytes:
-    content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
-    if content_type != "multipart/form-data":
-        raise IngestError("UNSUPPORTED_UPLOAD", "Upload one PDF as a multipart file.")
+async def read_bounded_body(request: Request, limit: int, too_large: IngestError) -> bytes:
     declared = request.headers.get("content-length")
     if declared is not None:
         if not declared.isascii() or not declared.isdecimal():
             raise IngestError("INVALID_UPLOAD", "The upload length is invalid.")
-        if len(declared) > 10 or int(declared) > MAX_REQUEST_BYTES:
-            raise IngestError("PDF_TOO_LARGE", "Upload a PDF no larger than 10 MiB.")
+        if len(declared) > 10 or int(declared) > limit:
+            raise too_large
 
     body = bytearray()
     try:
         async with asyncio.timeout(15):
             async for chunk in request.stream():
-                if len(body) + len(chunk) > MAX_REQUEST_BYTES:
-                    raise IngestError("PDF_TOO_LARGE", "Upload a PDF no larger than 10 MiB.")
+                if len(body) + len(chunk) > limit:
+                    raise too_large
                 body.extend(chunk)
     except ClientDisconnect:
         raise IngestError("INVALID_UPLOAD", "The upload did not finish.") from None
     except TimeoutError:
         raise IngestError("UPLOAD_TIMEOUT", "The upload took too long. Try again.") from None
 
-    buffered_body = bytes(body)
-    del body
+    return bytes(body)
+
+
+def media_type(request: Request) -> str:
+    return request.headers.get("content-type", "").partition(";")[0].strip().lower()
+
+
+async def read_pdf(request: Request) -> bytes:
+    if media_type(request) != "multipart/form-data":
+        raise IngestError("UNSUPPORTED_UPLOAD", "Upload one PDF as a multipart file.")
+    buffered_body = await read_bounded_body(
+        request, MAX_REQUEST_BYTES, IngestError("PDF_TOO_LARGE", "Upload a PDF no larger than 10 MiB.")
+    )
 
     async def receive():
         return {"type": "http.request", "body": buffered_body, "more_body": False}
@@ -118,6 +130,48 @@ def job_router(service: JobService) -> APIRouter:
         if job is None:
             return job_not_found()
         return JSONResponse(job.model_dump(mode="json"), headers=NO_STORE)
+
+    @router.patch("/{job_id}/changes/{row_id}", response_model=WorkspaceJob)
+    async def patch_change(job_id: str, row_id: str, request: Request) -> Response:
+        if not origin_allowed(request):
+            return problem("INVALID_ORIGIN", "Edit the row from this review workspace.", 403)
+        owner = request.cookies.get(SESSION_COOKIE)
+        if service.get_job_for_session(job_id, owner) is None:
+            return job_not_found()
+        if media_type(request) != "application/json":
+            return problem("INVALID_EDIT", "Send the row edit as JSON.", 415)
+        try:
+            body = await read_bounded_body(
+                request, MAX_EDIT_BYTES, IngestError("EDIT_TOO_LARGE", "The row edit is too large.")
+            )
+            edit = ReviewEdit.model_validate_json(body)
+        except IngestError as error:
+            return problem(error.code, error.message, ERROR_STATUS.get(error.code, 400))
+        except ValidationError:
+            return problem(
+                "INVALID_EDIT", "Enter a description and keep each field within 4,000 characters.", 422
+            )
+        try:
+            updated = service.patch_change(job_id, owner, row_id, edit)
+        except ReviewConflict as error:
+            return problem("EDIT_CONFLICT", str(error), 409)
+        if updated is None:
+            return problem("CHANGE_NOT_FOUND", "This camera change is unavailable.", 404)
+        return JSONResponse(updated.model_dump(mode="json"), headers=NO_STORE)
+
+    @router.get("/{job_id}/export.xlsx")
+    async def export_job(job_id: str, request: Request) -> Response:
+        job = service.get_job_for_session(job_id, request.cookies.get(SESSION_COOKIE))
+        if job is None:
+            return job_not_found()
+        if job.status not in REVIEWABLE_STATUSES:
+            return problem("JOB_NOT_READY", "Wait for the script to finish processing.", 409)
+        workbook = await asyncio.to_thread(build_workbook, job)
+        return Response(
+            workbook,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers=NO_STORE | {"Content-Disposition": 'attachment; filename="camera-changes.xlsx"'},
+        )
 
     @router.delete("/{job_id}", status_code=204)
     async def clear_job(job_id: str, request: Request) -> Response:

@@ -31,6 +31,9 @@ jobs:
       - name: Test the backend
         working-directory: backend
         run: uv run --locked pytest
+      - name: Install Chromium for browser tests
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
       - name: Verify the production container
         run: |
           docker compose up --build --wait --wait-timeout 220
@@ -38,6 +41,9 @@ jobs:
           test "$(curl --fail --silent --show-error http://127.0.0.1:8000/api/health)" = '{"status":"ok"}'
           test "$(curl --fail --silent --show-error http://127.0.0.1:8000/healthz)" = '{"status":"ok"}'
           python backend/tests/smoke_compose.py
+      - name: Verify browser review and Excel download
+        working-directory: frontend
+        run: npm run test:e2e
       - name: Stop the container
         if: always()
         run: docker compose down

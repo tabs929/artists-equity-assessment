@@ -99,9 +99,16 @@ class WorkspaceJob(Contract):
     error_summary: str | None = None
     error_code: str | None = None
     error_page: PageNumber | None = None
+    detection_source: Literal["sample", "unavailable"] | None = None
 
     @model_validator(mode="after")
     def check_progress(self) -> Self:
         if self.completed + self.failed > self.total:
             raise ValueError("completed and failed counts must fit within total")
         return self
+
+
+class ReviewEdit(Contract):
+    expected_revision: Annotated[int, Field(ge=0, strict=True)]
+    description: Annotated[str, Field(min_length=1, max_length=4000, pattern=r"\S")]
+    reviewed_excerpt: Annotated[str, Field(max_length=4000)]

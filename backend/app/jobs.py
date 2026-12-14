@@ -2,18 +2,25 @@ import asyncio
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import sha256
 from secrets import token_urlsafe
 from time import monotonic
 
+from .detection import resolve_evidence
 from .ingest import validate_and_scan
 from .ingest_errors import IngestError
-from .models import SourceBlock, WorkspaceJob
+from .models import Candidate, ReviewEdit, SourceBlock, WorkspaceJob
 
 MAX_PENDING = 4
 MAX_STORED = 16
 RATE_WINDOW_SECONDS = 60
 MAX_UPLOADS_PER_WINDOW = 6
 MAX_RATE_CLIENTS = 512
+REVIEWABLE_STATUSES = {"completed", "partial"}
+
+
+class ReviewConflict(Exception):
+    """The job changed, or results are not ready to edit."""
 
 
 @dataclass
@@ -31,6 +38,7 @@ class JobService:
         *,
         scanner: Callable[[bytes], None],
         parser: Callable[[bytes], list[SourceBlock]],
+        detector: Callable[[str, list[SourceBlock]], list[Candidate] | None] | None = None,
         idle_seconds: float = 3600,
         clock: Callable[[], float] = monotonic,
     ) -> None:
@@ -38,6 +46,7 @@ class JobService:
             raise ValueError("Workspace idle expiry must be positive.")
         self._scanner = scanner
         self._parser = parser
+        self._detector = detector
         self._idle_seconds = idle_seconds
         self._clock = clock
         self._jobs: dict[str, StoredJob] = {}
@@ -66,7 +75,7 @@ class JobService:
     def create_job(self, pdf: bytes) -> tuple[WorkspaceJob, str]:
         owner = token_urlsafe(32)
         job_id = token_urlsafe(24)
-        snapshot = WorkspaceJob(job_id=job_id, status="queued", total=2)
+        snapshot = WorkspaceJob(job_id=job_id, status="queued", total=3 if self._detector else 2)
         self._jobs[job_id] = StoredJob(owner, snapshot, self._clock())
         task = asyncio.create_task(self.run_job(job_id, pdf))
         self._tasks[job_id] = task
@@ -86,6 +95,29 @@ class JobService:
             return False
         self._discard(job_id)
         return True
+
+    def patch_change(
+        self, job_id: str, owner: str | None, row_id: str, edit: ReviewEdit
+    ) -> WorkspaceJob | None:
+        snapshot = self.get_job_for_session(job_id, owner)
+        if snapshot is None:
+            return None
+        row_position = next((i for i, row in enumerate(snapshot.rows) if row.row_id == row_id), None)
+        if row_position is None:
+            return None
+        if snapshot.status not in REVIEWABLE_STATUSES or snapshot.revision != edit.expected_revision:
+            raise ReviewConflict("The script review changed. Reload the saved row before editing.")
+
+        rows = list(snapshot.rows)
+        rows[row_position] = rows[row_position].model_copy(
+            update={
+                "description": edit.description,
+                "reviewed_excerpt": edit.reviewed_excerpt,
+            }
+        )
+        if not self._update(job_id, rows=rows):
+            return None
+        return self._jobs[job_id].snapshot
 
     def _discard(self, job_id: str) -> None:
         job = self._jobs.pop(job_id)
@@ -123,7 +155,6 @@ class JobService:
                 if not self._update(job_id, status="extracting", completed=1):
                     return
                 blocks = await asyncio.to_thread(self._parser, pdf)
-                self._update(job_id, status="completed", completed=2, blocks=blocks)
             except IngestError as error:
                 self._update(
                     job_id, status="failed", failed=1, error_code=error.code,
@@ -134,6 +165,33 @@ class JobService:
                     job_id, status="failed", failed=1, error_code="INGESTION_FAILED",
                     error_summary="The PDF could not be processed. Try again.",
                 )
+            else:
+                if self._detector is None:
+                    self._update(job_id, status="completed", completed=2, blocks=blocks)
+                else:
+                    await self._detect_changes(job_id, sha256(pdf).hexdigest(), blocks)
+
+    async def _detect_changes(
+        self, job_id: str, digest: str, blocks: list[SourceBlock]
+    ) -> None:
+        detector = self._detector
+        if detector is None or not self._update(
+            job_id, status="detecting", completed=2, blocks=blocks
+        ):
+            return
+        try:
+            candidates = await asyncio.to_thread(detector, digest, blocks)
+            rows = resolve_evidence(candidates, blocks) if candidates is not None else []
+        except Exception:
+            self._update(
+                job_id, status="partial", failed=1, error_code="DEMO_DETECTION_FAILED",
+                error_summary="The script is available, but sample suggestions could not be loaded.",
+            )
+        else:
+            self._update(
+                job_id, status="completed", completed=3, rows=rows,
+                detection_source="sample" if candidates is not None else "unavailable",
+            )
 
     async def sweep(self) -> None:
         while True:

@@ -53,8 +53,10 @@ def main(*, expect_scanner_unavailable=False):
                 assert not expect_scanner_unavailable, "Upload completed without a scanner."
                 assert sorted({block["page"] for block in job["blocks"]}) == [1, 2]
                 assert job["blocks"][0]["original_text"].strip() == "INT. PARKED VAN - MORNING"
-                assert job["completed"] == job["total"] == 2
-                print(f"ClamAV and isolated extraction passed: {len(job['blocks'])} blocks on 2 pages.")
+                assert job["completed"] == job["total"] == 3
+                assert job["detection_source"] == "sample"
+                assert len(job["rows"]) == 7
+                print(f"ClamAV, extraction, and mock detection passed: {len(job['blocks'])} blocks and 7 changes.")
                 return
             sleep(0.25)
         raise AssertionError("Upload did not finish within 40 seconds.")

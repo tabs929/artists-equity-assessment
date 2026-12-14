@@ -1,6 +1,6 @@
 # Artists Equity Camera Change Review
 
-Starter application for reviewing screenplay camera changes. The landing page checks the API connection. The local design plan, `Artists_Equity_Design_Plan.md`, describes the planned upload, detection, review, and export workflow. It is shared separately from the codebase.
+Review screenplay camera changes against their source passages, save edits, and export them to Excel. The local design plan, `Artists_Equity_Design_Plan.md`, is shared separately from the codebase.
 
 ## Run with Docker
 
@@ -14,11 +14,17 @@ Open [the local app](http://127.0.0.1:8000). It should show **API connected**. B
 
 Compose starts a private ClamAV scanner and a network-isolated PDF parser. Allow time for the scanner to load or refresh its signatures on first boot. The official ClamAV image used here is x86-64, so Docker must support x86-64 emulation on ARM hosts.
 
-## Try PDF intake
+## Try the review workflow
 
-With Compose running, run `python3 backend/tests/smoke_compose.py` from the repository root. This uploads the synthetic screenplay, checks the session boundary, verifies two pages of extracted text, and clears the job.
+At [localhost:8000](http://127.0.0.1:8000), choose **Try sample**. The app sends the synthetic screenplay through the same scanner and parser as a regular upload. Select a camera change to highlight its original passage, edit the description or reviewed excerpt, and choose **Save changes**. **Download Excel** exports the saved rows with their original PDF evidence.
 
-The intake API accepts one multipart `file` per `POST /api/jobs` and returns a job ID. Send the session cookie when polling `GET /api/jobs/{job_id}` or clearing it with `DELETE /api/jobs/{job_id}`. Uploads are limited to 10 MiB and must have selectable text. An image, interactive content, password protection, or an incomplete security scan stops the job. Workspaces expire after 60 idle minutes by default and are cleared on restart. The app binds to localhost for this development setup.
+The sample uses seven hand-labeled suggestions and requires no model key. Other text-based PDFs can be uploaded and read in the script panel. Live suggestions are a later milestone.
+
+With Compose running, run `python3 backend/tests/smoke_compose.py` from the repository root to verify the scanner, parser, sample suggestions, and session boundary without a browser.
+
+The intake API accepts one multipart `file` per `POST /api/jobs` and returns a job ID. Use its session cookie to poll `GET /api/jobs/{job_id}`, save a row with `PATCH /api/jobs/{job_id}/changes/{row_id}`, download `GET /api/jobs/{job_id}/export.xlsx`, or clear the job with `DELETE /api/jobs/{job_id}`. An edit sends `expected_revision`, `description`, and `reviewed_excerpt`. A stale revision returns HTTP 409.
+
+Uploads are limited to 10 MiB and must have selectable text. An image, interactive content, password protection, or an incomplete security scan stops the job. Workspaces expire after 60 idle minutes by default and are cleared on restart. The app binds to localhost for this development setup.
 
 ## Run in development
 
@@ -42,5 +48,7 @@ Open the URL printed by Vite. Vite proxies API requests to FastAPI on port 8000.
 ## Verify
 
 Run `uv run --locked pytest` from `backend/` and `npm run build` from `frontend/`. The frontend build runs TypeScript checks and writes to `frontend/dist/`. Restart FastAPI after building to serve the compiled UI and API from port 8000.
+
+With Compose running, install the browser with `npx playwright install chromium` from `frontend/`, then run `npm run test:e2e`. The browser test saves a review edit, reloads the workspace, and checks the downloaded workbook.
 
 The [fixture guide](backend/tests/fixtures/synthetic/README.md) describes the synthetic PDFs, their hand-labeled answers, and how to regenerate them.

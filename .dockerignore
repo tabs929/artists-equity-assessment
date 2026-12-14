@@ -13,7 +13,10 @@ logs
 **/.venv
 **/__pycache__
 **/.pytest_cache
+**/playwright-report
+**/test-results
 **/.env
 **/.env.*
 **/*.[pP][dD][fF]
+!backend/tests/fixtures/synthetic/screenplay.pdf
 **/*.[xX][lL][sS][xX]

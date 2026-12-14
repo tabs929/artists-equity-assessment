@@ -24,6 +24,7 @@ CMD ["python", "-m", "app.parser_transport"]
 
 FROM backend AS app
 COPY --from=frontend /project/frontend/dist /project/frontend/dist
+COPY backend/tests/fixtures/synthetic/screenplay.pdf backend/tests/fixtures/synthetic/expected_camera_changes.json ./tests/fixtures/synthetic/
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
