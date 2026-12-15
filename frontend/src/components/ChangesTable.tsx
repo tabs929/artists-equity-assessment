@@ -1,67 +1,79 @@
-import type { CameraChange, Category, SourceBlock } from "../types";
-
-export const categoryLabels: Record<Category, string> = {
-  scene_heading: "Scene heading",
-  transition: "Transition",
-  location_shift: "Location shift",
-  time_shift: "Time shift",
-  subject_change: "Subject change",
-  focus_change: "Focus change",
-  other: "Other",
-};
+import { useState } from "react";
+import { reviewAnchor, type CameraChange, type SourceBlock } from "../types";
 
 type Props = {
   rows: CameraChange[];
   blockById: ReadonlyMap<string, SourceBlock>;
   selectedId: string | null;
   disabled: boolean;
+  removed: boolean;
   onSelect: (row: CameraChange) => void;
+  onRemove: (rowId: string) => void;
+  onUndo: () => void;
 };
 
-export function ChangesTable({ rows, blockById, selectedId, disabled, onSelect }: Props) {
+export function ChangesTable({
+  rows, blockById, selectedId, disabled, removed, onSelect, onRemove, onUndo,
+}: Props) {
+  const [needsReview, setNeedsReview] = useState(false);
+  const pending = rows.filter((row) => row.review_status === "needs_review");
+  const visible = needsReview ? pending : rows;
   return (
     <section className="panel changes-panel" aria-labelledby="changes-title">
       <div className="panel-heading">
-        <h2 id="changes-title">Camera changes</h2>
-        <span className="supporting">{rows.length} {rows.length === 1 ? "change" : "changes"}</span>
+        <div className="pane-title">
+          <h2 id="changes-title">Camera changes</h2>
+          <span className="supporting">{rows.length} {rows.length === 1 ? "change" : "changes"}</span>
+        </div>
+        <label className="review-filter">
+          <input type="checkbox" checked={needsReview} onChange={(event) => setNeedsReview(event.target.checked)} />
+          Needs review only
+        </label>
       </div>
-      {rows.length ? (
+      {removed ? (
+        <div className="table-notice">
+          <span role="status">Change removed.</span>
+          <button type="button" className="text-button" disabled={disabled} onClick={onUndo}>Undo removal</button>
+        </div>
+      ) : null}
+      {visible.length ? (
         <div className="table-scroll" role="region" aria-label="Camera changes table" tabIndex={0}>
           <table aria-labelledby="changes-title">
             <thead>
               <tr>
                 <th scope="col">Page</th>
-                <th scope="col">Scene</th>
-                <th scope="col">Type</th>
-                <th scope="col">Description</th>
-                <th scope="col">Excerpt</th>
+                <th scope="col">Camera change</th>
                 <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, index) => {
-                const pages = [...new Set(row.original_spans.flatMap((span) => {
-                  const page = blockById.get(span.block_id)?.page;
-                  return page === undefined ? [] : [page];
-                }))];
+              {visible.map((row, index) => {
+                const anchor = reviewAnchor(row);
+                const page = anchor ? blockById.get(anchor.block_id)?.page : undefined;
                 return (
                   <tr key={row.row_id} data-selected={row.row_id === selectedId}>
-                    <td>{pages.join(", ") || "—"}</td>
-                    <td>{row.scene_label ?? row.scene_heading ?? "—"}</td>
-                    <td>{categoryLabels[row.category]}</td>
+                    <td>{page ?? "—"}</td>
                     <td>
                       <button
                         className="change-link"
                         aria-label={`Review change ${index + 1}: ${row.description}`}
                         aria-pressed={row.row_id === selectedId}
-                        disabled={disabled && row.row_id !== selectedId}
+                        disabled={disabled}
                         onClick={() => onSelect(row)}
                       >
                         {row.description}
                       </button>
                     </td>
-                    <td><span className="cell-excerpt">{row.reviewed_excerpt ?? row.original_excerpt ?? "—"}</span></td>
-                    <td><span className="review-status">{row.review_status === "confirmed" ? "Confirmed" : "Needs review"}</span></td>
+                    <td>
+                      <div className="change-row-tools">
+                        <span className="review-status" data-status={row.review_status}>
+                          {row.review_status === "confirmed" ? "Confirmed" : "Needs review"}
+                        </span>
+                        <button type="button" className="text-button remove-change" disabled={disabled}
+                          aria-label={`Remove change ${index + 1}: ${row.description}`}
+                          onClick={() => onRemove(row.row_id)}>Remove</button>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -69,7 +81,7 @@ export function ChangesTable({ rows, blockById, selectedId, disabled, onSelect }
           </table>
         </div>
       ) : (
-        <p className="empty panel-body">No camera changes to review for this upload.</p>
+        <p className="empty panel-body">{needsReview ? "No changes waiting for review." : "No camera changes yet. Add one beside a line in the script."}</p>
       )}
     </section>
   );

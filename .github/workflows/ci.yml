@@ -7,43 +7,125 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DETECTION_PROVIDER: mock
+      OPENROUTER_API_KEY: step6-build-isolation-canary
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.20"
+      - name: Lint Python for syntax and name errors
+        working-directory: backend
+        run: uvx --from ruff==0.17.7 ruff check --no-cache --select E9,F63,F7,F82 app tests
       - name: Type-check and build the frontend
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Test the backend
+      - name: Test the backend, including bounded properties
         working-directory: backend
         run: uv run --locked pytest
       - name: Install Chromium for browser tests
         working-directory: frontend
         run: npx playwright install --with-deps chromium
-      - name: Verify the production container
+      - name: Start the production Compose stack
+        id: compose
+        run: docker compose up --build --wait --wait-timeout 220
+      - name: Verify the real scanner, isolated parser and export
         run: |
-          docker compose up --build --wait --wait-timeout 220
           curl --fail --silent --show-error http://127.0.0.1:8000/ | grep -F 'Camera Change Review'
           test "$(curl --fail --silent --show-error http://127.0.0.1:8000/api/health)" = '{"status":"ok"}'
           test "$(curl --fail --silent --show-error http://127.0.0.1:8000/healthz)" = '{"status":"ok"}'
-          python backend/tests/smoke_compose.py
+          python backend/tests/smoke_compose.py --verify-runtime
       - name: Verify browser review and Excel download
         working-directory: frontend
         run: npm run test:e2e
+      - name: Verify uploads fail closed during a scanner outage
+        run: |
+          docker compose stop clamav
+          python backend/tests/smoke_compose.py --expect-scanner-unavailable
+      - name: Scan app, parser and ClamAV runtime images for high and critical advisories
+        if: ${{ !cancelled() && steps.compose.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache" "$RUNNER_TEMP/image-scan"
+          scan_status=0
+          for service in app parser clamav; do
+            image=$(docker compose images -q "$service")
+            test -n "$image"
+            docker image save --output "$RUNNER_TEMP/image-scan/$service.tar" "$image"
+            echo "Scanning $service runtime image ($image)"
+            docker run --rm --cap-drop ALL --security-opt no-new-privileges \
+              -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+              -v "$RUNNER_TEMP/image-scan:/images:ro" \
+              "$TRIVY_IMAGE" image --input "/images/$service.tar" \
+              --scanners vuln --severity HIGH,CRITICAL --no-progress --exit-code 1 || scan_status=1
+          done
+          exit "$scan_status"
       - name: Stop the container
         if: always()
-        run: docker compose down
+        run: docker compose down --volumes
+
+  dependency-and-secret-audits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        id: node
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        id: uv
+        with:
+          version: "0.11.20"
+          enable-cache: false
+      - name: Audit locked frontend packages for known advisories
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Audit locked Python packages for known advisories
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' }}
+        working-directory: backend
+        run: |
+          uv export --quiet --locked --no-emit-project --format requirements-txt \
+            --output-file "$RUNNER_TEMP/backend-requirements.txt"
+          uvx --from pip-audit==2.10.1 pip-audit --strict --disable-pip --require-hashes \
+            -r "$RUNNER_TEMP/backend-requirements.txt"
+      - name: Scan tracked source for secrets without printing matches
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tracked-source"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/tracked-source"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$RUNNER_TEMP/tracked-source:/source:ro" "$TRIVY_IMAGE" fs \
+            --scanners secret --exit-code 1 --format template \
+            --template '{{range .}}{{$target := .Target}}{{range .Secrets}}{{printf "%s:%d %s\n" $target .StartLine .RuleID}}{{end}}{{end}}' \
+            /source

@@ -8,6 +8,16 @@ services:
     environment:
       CLAMD_HOST: clamav
       CLAMD_PORT: "3310"
+      DETECTION_PROVIDER: "${DETECTION_PROVIDER:-mock}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      OPENROUTER_PRIVACY_CONFIRMED: "${OPENROUTER_PRIVACY_CONFIRMED:-false}"
+      APP_ORIGIN: "${APP_ORIGIN:-}"
+      LIVE_ANALYSIS_LOCAL_ONLY: "${LIVE_ANALYSIS_LOCAL_ONLY:-false}"
+      LIVE_ANALYSIS_ACCESS_CODE: "${LIVE_ANALYSIS_ACCESS_CODE:-}"
+      LIVE_ANALYSIS_RUN_LIMIT_USD: "${LIVE_ANALYSIS_RUN_LIMIT_USD:-0.30}"
+      LIVE_ANALYSIS_DAILY_LIMIT_USD: "${LIVE_ANALYSIS_DAILY_LIMIT_USD:-1.00}"
+      LIVE_ANALYSIS_DEADLINE_SECONDS: "${LIVE_ANALYSIS_DEADLINE_SECONDS:-120}"
+      LIVE_ANALYSIS_SPEND_DB: /var/lib/artists-equity/.live-analysis-spend.sqlite3
       WORKSPACE_IDLE_SECONDS: "${WORKSPACE_IDLE_SECONDS:-3600}"
     depends_on:
       clamav:
@@ -20,6 +30,7 @@ services:
     tmpfs:
       - /tmp:size=48m,noexec,nosuid,nodev,mode=1777
     volumes:
+      - analysis_usage:/var/lib/artists-equity
       - type: volume
         source: parser_socket
         target: /run/pdf-parser
@@ -83,5 +94,6 @@ networks:
   signature_updates:
 
 volumes:
+  analysis_usage:
   parser_socket:
   clamav_db:

@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
@@ -5,8 +6,10 @@ from time import monotonic, sleep
 import pytest
 from fastapi.testclient import TestClient
 
+from app.detection_contracts import UsageSample, WindowResult
 from app.ingest_errors import MAX_PDF_BYTES, IngestError
 from app.jobs import JobService
+from app.live_detection import LiveDetector
 from app.main import create_app
 from app.models import SourceBlock
 
@@ -27,7 +30,7 @@ def eventually_finished(client, job_id):
         response = status(client, job_id)
         assert response.status_code == 200
         job = response.json()
-        if job["status"] in {"completed", "failed"}:
+        if job["status"] in {"completed", "partial", "failed"}:
             return job
         sleep(0.01)
     pytest.fail("Upload job did not finish.")
@@ -171,7 +174,7 @@ def test_queue_and_upload_rate_limits(tmp_path):
         for response in accepted:
             eventually_finished(client, response.json()["job_id"])
 
-        assert upload(client).status_code == 202
+        # The rejected queue-full upload also consumes one attempt in the minute.
         assert upload(client).status_code == 202
         limited = upload(client)
         assert limited.status_code == 429
@@ -219,4 +222,40 @@ def test_expired_workspace_is_removed_even_when_parser_returns(tmp_path):
             assert status(client, job_id).status_code == 404
         finally:
             release.set()
+        assert status(client, job_id).status_code == 404
+
+
+
+def test_analyzing_workspace_expires_only_after_analysis_finishes(tmp_path):
+    now = [0.0]
+    started, release = Event(), Event()
+
+    def call(window):
+        started.set()
+        assert release.wait(3)
+        return WindowResult([], UsageSample())
+
+    service = JobService(
+        scanner=lambda data: None,
+        parser=lambda data: [SourceBlock(block_id="p1-b1", order=0, page=1, original_text="A porter enters.")],
+        live_detector=LiveDetector(call=call),
+        idle_seconds=5,
+        clock=lambda: now[0],
+    )
+    with TestClient(create_app(tmp_path, job_service=service)) as client:
+        client.headers["X-Analyze-Screenplay"] = "true"
+        job_id = upload(client).json()["job_id"]
+        try:
+            assert started.wait(3)
+            now[0] = 600.0
+        finally:
+            release.set()
+
+        async def drain():
+            await asyncio.wait_for(asyncio.gather(*tuple(service._tasks.values())), timeout=3)
+
+        client.portal.call(drain)
+        now[0] = 604.0
+        assert status(client, job_id).json()["status"] == "completed"
+        now[0] = 610.0
         assert status(client, job_id).status_code == 404

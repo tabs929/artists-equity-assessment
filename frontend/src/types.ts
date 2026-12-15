@@ -9,6 +9,15 @@ export type Category =
 
 export type DetectionCue = "explicit" | "inferred";
 export type ReviewStatus = "needs_review" | "confirmed";
+export type VisualBeat = "arrival" | "departure" | "reveal" | "reaction" | "tone_shift" | "ensemble" | "action" | "quiet_dialogue";
+export type CoverageMode = "cut" | "hold" | "move" | "tandem" | "transition";
+
+export interface CoverageSuggestion {
+  mode: CoverageMode | null;
+  setup: string | null;
+  timing: string | null;
+  rationale: string | null;
+}
 export type JobStatus =
   | "queued"
   | "scanning"
@@ -54,12 +63,53 @@ export interface Candidate extends ChangeFields {
 export interface CameraChange extends ChangeFields {
   row_id: string;
   cue: DetectionCue | "manual";
+  primary_span?: SourceSpan | null;
   original_spans: SourceSpan[];
   original_excerpt: string | null;
   reviewed_spans: SourceSpan[];
+  reviewed_primary_span?: SourceSpan | null;
   reviewed_excerpt: string | null;
   review_status: ReviewStatus;
   reviewer_notes: string | null;
+  visual_beat?: VisualBeat | null;
+  coverage?: CoverageSuggestion | null;
+}
+
+export function reviewAnchor(row: CameraChange): SourceSpan | undefined {
+  return row.reviewed_primary_span ?? row.primary_span ?? row.reviewed_spans[0] ?? row.original_spans[0];
+}
+
+export interface DetectionConfig {
+  live_enabled: boolean;
+  live_ready: boolean;
+  model?: string;
+  access_code_required?: boolean;
+}
+
+export interface DetectionSummary {
+  model: string;
+  provider: string;
+  total_windows: number;
+  completed_windows: number;
+  failed_windows: number;
+  skipped_windows: number;
+  unreviewed_pages?: number[];
+  rejected_changes: number;
+  duplicate_changes: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  reported_cost_usd: string | null;
+  accounted_cost_usd?: string | null;
+  run_limit_usd?: string | null;
+  daily_limit_usd?: string | null;
+  estimated_input_cost_usd: string | null;
+  estimated_output_cost_usd: string | null;
+  unreported_attempts: number;
+  retries: number;
+  recovery_attempts?: number;
+  recovered_changes?: number;
+  elapsed_ms: number;
+  first_implicit_result_ms?: number | null;
 }
 
 export interface WorkspaceJob {
@@ -74,5 +124,6 @@ export interface WorkspaceJob {
   error_summary: string | null;
   error_code: string | null;
   error_page: number | null;
-  detection_source: "sample" | "unavailable" | null;
+  detection_source: "sample" | "local" | "unavailable" | "openrouter" | null;
+  detection_summary: DetectionSummary | null;
 }

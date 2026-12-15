@@ -22,6 +22,7 @@ def test_sample_detections_follow_hand_labels_and_use_extracted_evidence():
     assert [row.category for row in rows] == [event["category"] for event in labels]
     assert len({row.row_id for row in rows}) == len(rows)
     for row, event in zip(rows, labels, strict=True):
+        assert row.primary_span == row.reviewed_anchor
         pieces = []
         for span in row.original_spans:
             block = by_id[span.block_id]
@@ -42,6 +43,26 @@ def test_sample_detections_follow_hand_labels_and_use_extracted_evidence():
     assert len(rows[6].original_spans) == 2
     assert rows[0].cue == rows[5].cue == "explicit"
     assert rows[4].cue == "inferred"
+
+
+def test_primary_span_survives_earlier_supporting_evidence():
+    blocks = [
+        SourceBlock(block_id="p1-b1", order=0, page=1, original_text="Preparation."),
+        SourceBlock(block_id="p2-b1", order=1, page=2, original_text="Reveal."),
+    ]
+    support = SourceSpan(block_id="p1-b1", text_revision=0, start=0, end=12)
+    primary = SourceSpan(block_id="p2-b1", text_revision=0, start=0, end=7)
+    change = Candidate(category="focus_change", description="Reveal.", cue="inferred", source_spans=[primary, support])
+    earlier = change.model_copy(update={"source_spans": [support]})
+
+    before, after = detection.resolve_evidence([change, earlier], blocks)
+
+    assert before.primary_span == support
+    assert after.original_spans == [support, primary]
+    assert after.reviewed_anchor == after.primary_span == primary
+    assert after.model_copy(update={"reviewed_spans": [support]}).reviewed_anchor == primary
+    relocated = after.model_copy(update={"reviewed_spans": [support], "reviewed_primary_span": support})
+    assert relocated.reviewed_anchor == support
 
 
 def test_other_uploads_do_not_load_labels(tmp_path, monkeypatch):

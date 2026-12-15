@@ -8,6 +8,7 @@ from itertools import groupby
 from pathlib import Path
 from uuid import uuid4
 
+from .coverage import suggest_coverage
 from .models import CameraChange, Candidate, SourceBlock, SourceSpan
 
 SAMPLE_PDF = Path(__file__).resolve().parents[1] / "tests/fixtures/synthetic/screenplay.pdf"
@@ -25,6 +26,7 @@ def resolve_evidence(candidates: list[Candidate], blocks: list[SourceBlock]) -> 
     blocks_by_id = {block.block_id: block for block in blocks}
     resolved = []
     for candidate in candidates:
+        primary = candidate.source_spans[0]
         excerpts = []
         for span in candidate.source_spans:
             block = blocks_by_id.get(span.block_id)
@@ -45,13 +47,15 @@ def resolve_evidence(candidates: list[Candidate], blocks: list[SourceBlock]) -> 
             candidate.model_dump(exclude={"source_spans"})
             | {
                 "row_id": uuid4().hex,
+                "primary_span": primary,
                 "original_spans": spans,
                 "original_excerpt": original,
                 "reviewed_spans": spans,
                 "reviewed_excerpt": original,
+                "coverage": suggest_coverage(candidate, original),
             }
         )
-        resolved.append((excerpts[0][:2], row))
+        resolved.append(((blocks_by_id[primary.block_id].order, primary.start), row))
     resolved.sort(key=lambda item: item[0])
     return [row for _, row in resolved]
 

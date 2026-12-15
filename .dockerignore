@@ -13,6 +13,8 @@ logs
 **/.venv
 **/__pycache__
 **/.pytest_cache
+**/.hypothesis
+**/.live-analysis-spend.sqlite3*
 **/playwright-report
 **/test-results
 **/.env

@@ -1,5 +1,10 @@
 import asyncio
 import os
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from secrets import compare_digest, token_urlsafe
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request, Response
 from pydantic import ValidationError
@@ -12,15 +17,19 @@ from starlette.responses import JSONResponse
 from .ingest import validate_pdf_upload
 from .ingest_errors import MAX_PDF_BYTES, IngestError
 from .jobs import REVIEWABLE_STATUSES, JobService, ReviewConflict
-from .models import ReviewEdit, WorkspaceJob
+from .models import ReviewAdd, ReviewBlockEdit, ReviewEdit, ReviewRevision, WorkspaceJob
 from .workbook import build_workbook
 
 SESSION_COOKIE = "artists_equity_session"
+ANALYSIS_COOKIE = "artists_equity_analysis"
+_ANALYSIS_SESSION = re.compile(r"[A-Za-z0-9_-]{43}")
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 MAX_REQUEST_BYTES = MAX_PDF_BYTES + 64 * 1024
 MAX_EDIT_BYTES = 64 * 1024
 NO_STORE = {"Cache-Control": "no-store"}
 
 ERROR_STATUS = {
+    "BLOCK_NOT_FOUND": 404,
     "PDF_TOO_LARGE": 413,
     "EDIT_TOO_LARGE": 413,
     "PDF_INVALID_SIGNATURE": 415,
@@ -30,6 +39,42 @@ ERROR_STATUS = {
     "UPLOAD_QUEUE_FULL": 503,
     "WORKSPACE_LIMIT": 503,
 }
+
+
+@dataclass(frozen=True)
+class LiveAccess:
+    code: bytes = b""
+    local_only: bool = False
+
+    @classmethod
+    def from_env(cls) -> "LiveAccess":
+        code = os.getenv("LIVE_ANALYSIS_ACCESS_CODE", "").strip().encode()
+        if code and not re.fullmatch(rb"[!-~]{24,256}", code):
+            raise ValueError("LIVE_ANALYSIS_ACCESS_CODE must use 24 to 256 printable ASCII characters without spaces.")
+        local_only = os.getenv("LIVE_ANALYSIS_LOCAL_ONLY", "").strip().lower() == "true"
+        return cls(code, local_only)
+
+    def local_allowed(self, request: Request, app_origin: str | None) -> bool:
+        return (
+            self.local_only and request.client is not None and request.client.host in _LOCAL_HOSTS
+            and request.url.hostname in _LOCAL_HOSTS
+            and (not app_origin or urlsplit(app_origin).hostname in _LOCAL_HOSTS)
+        )
+
+    def permits(self, request: Request, app_origin: str | None) -> bool:
+        if not self.code:
+            return self.local_allowed(request, app_origin)
+        supplied = request.headers.get("x-analysis-access-code", "").encode()
+        return len(supplied) <= 256 and compare_digest(supplied, self.code)
+
+
+def analysis_session(request: Request) -> str | None:
+    token = request.cookies.get(ANALYSIS_COOKIE, "")
+    return token if _ANALYSIS_SESSION.fullmatch(token) else None
+
+
+def set_analysis_session(response: Response, *, secure: bool) -> None:
+    response.set_cookie(ANALYSIS_COOKIE, token_urlsafe(32), path="/api", secure=secure, httponly=True, samesite="strict")
 
 
 def problem(code: str, message: str, status: int) -> JSONResponse:
@@ -92,7 +137,16 @@ async def read_pdf(request: Request) -> bytes:
     return pdf
 
 
-def job_router(service: JobService) -> APIRouter:
+async def read_review[Edit: ReviewRevision](request: Request, schema: type[Edit]) -> Edit:
+    if media_type(request) != "application/json":
+        raise IngestError("UNSUPPORTED_EDIT", "Send changes as JSON.")
+    body = await read_bounded_body(
+        request, MAX_EDIT_BYTES, IngestError("EDIT_TOO_LARGE", "The edit is too large.")
+    )
+    return schema.model_validate_json(body)
+
+
+def job_router(service: JobService, access: LiveAccess | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/jobs")
     app_origin = os.getenv("APP_ORIGIN")
 
@@ -110,8 +164,20 @@ def job_router(service: JobService) -> APIRouter:
         try:
             service.reserve_upload(request.client.host if request.client else "")
             try:
+                live = request.headers.get("x-analyze-screenplay") == "true"
+                session = analysis_session(request)
+                if live and "x-detection-profile" in request.headers:
+                    return problem("INVALID_DETECTION_PROFILE", "Qwen4 is the only available model. Reload the app and try again.", 422)
+                if live and access is not None:
+                    if not access.permits(request, app_origin):
+                        return problem("ANALYSIS_ACCESS_REQUIRED", "Enter the live-analysis access code, or try the sample.", 403)
+                    if session is None:
+                        return problem("ANALYSIS_SESSION_REQUIRED", "Reload the app to start a private analysis session.", 409)
                 pdf = await read_pdf(request)
-                snapshot, owner = service.create_job(pdf)
+                snapshot, owner = service.create_job(
+                    pdf, analyze_live=live, analysis_session=session,
+                    force_analysis=request.headers.get("x-refresh-analysis") == "true",
+                )
             finally:
                 service.release_upload()
         except IngestError as error:
@@ -131,33 +197,63 @@ def job_router(service: JobService) -> APIRouter:
             return job_not_found()
         return JSONResponse(job.model_dump(mode="json"), headers=NO_STORE)
 
-    @router.patch("/{job_id}/changes/{row_id}", response_model=WorkspaceJob)
-    async def patch_change(job_id: str, row_id: str, request: Request) -> Response:
+    async def mutate_review[Edit: ReviewRevision](
+        job_id: str, request: Request, schema: type[Edit],
+        apply: Callable[[str | None, Edit], WorkspaceJob | None],
+    ) -> Response:
         if not origin_allowed(request):
-            return problem("INVALID_ORIGIN", "Edit the row from this review workspace.", 403)
+            return problem("INVALID_ORIGIN", "Make changes from this review workspace.", 403)
         owner = request.cookies.get(SESSION_COOKIE)
         if service.get_job_for_session(job_id, owner) is None:
             return job_not_found()
-        if media_type(request) != "application/json":
-            return problem("INVALID_EDIT", "Send the row edit as JSON.", 415)
         try:
-            body = await read_bounded_body(
-                request, MAX_EDIT_BYTES, IngestError("EDIT_TOO_LARGE", "The row edit is too large.")
-            )
-            edit = ReviewEdit.model_validate_json(body)
+            edit = await read_review(request, schema)
+            updated = apply(owner, edit)
         except IngestError as error:
-            return problem(error.code, error.message, ERROR_STATUS.get(error.code, 400))
+            if error.code == "UNSUPPORTED_EDIT":
+                return problem("INVALID_EDIT", error.message, 415)
+            return problem(error.code, error.message, ERROR_STATUS.get(error.code, 422))
         except ValidationError:
             return problem(
-                "INVALID_EDIT", "Enter a description and keep each field within 4,000 characters.", 422
+                "INVALID_EDIT", "Check the supplied review fields and text lengths.", 422
             )
-        try:
-            updated = service.patch_change(job_id, owner, row_id, edit)
         except ReviewConflict as error:
             return problem("EDIT_CONFLICT", str(error), 409)
         if updated is None:
             return problem("CHANGE_NOT_FOUND", "This camera change is unavailable.", 404)
         return JSONResponse(updated.model_dump(mode="json"), headers=NO_STORE)
+
+    @router.patch("/{job_id}/changes/{row_id}", response_model=WorkspaceJob)
+    async def patch_change(job_id: str, row_id: str, request: Request) -> Response:
+        return await mutate_review(
+            job_id, request, ReviewEdit, lambda owner, edit: service.patch_change(job_id, owner, row_id, edit)
+        )
+
+    @router.patch("/{job_id}/blocks/{block_id}", response_model=WorkspaceJob)
+    async def patch_block(job_id: str, block_id: str, request: Request) -> Response:
+        return await mutate_review(
+            job_id, request, ReviewBlockEdit, lambda owner, edit: service.patch_block(job_id, owner, block_id, edit)
+        )
+
+    @router.post("/{job_id}/changes", response_model=WorkspaceJob)
+    async def add_change(job_id: str, request: Request) -> Response:
+        return await mutate_review(
+            job_id, request, ReviewAdd, lambda owner, edit: service.add_change(job_id, owner, edit)
+        )
+
+    @router.delete("/{job_id}/changes/{row_id}", response_model=WorkspaceJob)
+    async def remove_change(job_id: str, row_id: str, request: Request) -> Response:
+        return await mutate_review(
+            job_id, request, ReviewRevision,
+            lambda owner, edit: service.remove_change(job_id, owner, row_id, edit.expected_revision),
+        )
+
+    @router.post("/{job_id}/changes/{row_id}/restore", response_model=WorkspaceJob)
+    async def restore_change(job_id: str, row_id: str, request: Request) -> Response:
+        return await mutate_review(
+            job_id, request, ReviewRevision,
+            lambda owner, edit: service.restore_change(job_id, owner, row_id, edit.expected_revision),
+        )
 
     @router.get("/{job_id}/export.xlsx")
     async def export_job(job_id: str, request: Request) -> Response:
@@ -170,7 +266,7 @@ def job_router(service: JobService) -> APIRouter:
         return Response(
             workbook,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers=NO_STORE | {"Content-Disposition": 'attachment; filename="camera-changes.xlsx"'},
+            headers=NO_STORE | {"Content-Disposition": 'attachment; filename="screenplay.xlsx"'},
         )
 
     @router.delete("/{job_id}", status_code=204)

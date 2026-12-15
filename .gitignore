@@ -16,6 +16,7 @@
 .env.*
 !.env.example
 /.secrets/
+.live-analysis-spend.sqlite3*
 
 # Dependencies, builds, and test output
 node_modules/
