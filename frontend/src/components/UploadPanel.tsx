@@ -62,36 +62,59 @@ export function UploadPanel({ busy, maxBytes, onUpload, onSample }: Props) {
       </div>
       <div className="upload-panel upload">
         <h2 id="upload-title">Open a screenplay</h2>
-        <form aria-labelledby="upload-title" onSubmit={(event) => {
-          event.preventDefault();
-          if (file && canAnalyze) onUpload(file, { accessCode: accessCode.trim() });
-        }}>
-          <label className="file-picker" data-dragging={dragging} data-selected={file !== null}
-            onDragOver={handleDragOver} onDragLeave={() => setDragging(false)} onDrop={(event) => {
+        <form
+          aria-labelledby="upload-title"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (file && canAnalyze) onUpload(file, { accessCode: accessCode.trim() });
+          }}
+        >
+          <label
+            className="file-picker"
+            data-dragging={dragging}
+            data-selected={file !== null}
+            onDragOver={handleDragOver}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
               event.preventDefault();
               setDragging(false);
               chooseFile(event.dataTransfer.files);
-            }}>
+            }}
+          >
             <span className="file-icon" aria-hidden="true" />
             <span className="file-copy">
               <strong>{file?.name ?? "Drop a screenplay PDF"}</strong>
               <span id="pdf-requirements">Selectable text · Up to 10 MiB</span>
             </span>
             <span className="file-browse" aria-hidden="true">{file ? "Change PDF" : "Choose PDF"}</span>
-            <input id="screenplay-pdf" className="file-control" type="file" accept=".pdf,application/pdf"
-              aria-label="Screenplay PDF" aria-describedby="pdf-requirements selected-pdf" disabled={busy}
+            <input
+              id="screenplay-pdf"
+              className="file-control"
+              type="file"
+              accept=".pdf,application/pdf"
+              aria-label="Screenplay PDF"
+              aria-describedby="pdf-requirements selected-pdf"
+              disabled={busy}
               onChange={(event) => {
                 chooseFile(event.target.files);
                 event.target.value = "";
-              }} />
+              }}
+            />
           </label>
           <span className="visually-hidden" id="selected-pdf" role="status">{file ? `Selected PDF: ${file.name}` : ""}</span>
           {selectionError ? <p className="upload-error" role="alert">{selectionError}</p> : null}
           {inviteRequired && file ? (
             <div className="access-field">
               <label htmlFor="analysis-code">Analysis access code</label>
-              <input id="analysis-code" type="password" autoComplete="off" maxLength={256}
-                value={accessCode} onChange={(event) => setAccessCode(event.target.value)} disabled={busy} />
+              <input
+                id="analysis-code"
+                type="password"
+                autoComplete="off"
+                maxLength={256}
+                value={accessCode}
+                onChange={(event) => setAccessCode(event.target.value)}
+                disabled={busy}
+              />
             </div>
           ) : null}
           <div className="actions upload-actions">

@@ -12,11 +12,18 @@ from .detection_windows import detect_explicit
 from .ingest import validate_and_scan
 from .ingest_errors import IngestError
 from .live_detection import LiveDetector
-from .openrouter import PROMPT_VERSION, QWEN4_PROVIDER
 from .models import (
-    CameraChange, Candidate, DetectionSummary, ReviewAdd, ReviewBlockEdit, ReviewEdit,
-    SourceBlock, SourceSpan, WorkspaceJob,
+    CameraChange,
+    Candidate,
+    DetectionSummary,
+    ReviewAdd,
+    ReviewBlockEdit,
+    ReviewEdit,
+    SourceBlock,
+    SourceSpan,
+    WorkspaceJob,
 )
+from .openrouter import PROMPT_VERSION, QWEN4_PROVIDER
 
 MAX_PENDING = 4
 MAX_STORED = 16

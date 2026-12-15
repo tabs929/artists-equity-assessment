@@ -54,11 +54,8 @@ export async function uploadScript(
   })).json();
 }
 
-export async function getSampleScript(): Promise<File> {
-  const response = await request("/api/sample.pdf");
-  return new File([await response.blob()], "Sample screenplay.pdf", {
-    type: "application/pdf",
-  });
+export async function openSample(): Promise<WorkspaceJob> {
+  return (await request("/api/jobs/sample", { method: "POST" })).json();
 }
 
 export async function getJob(jobId: string, signal?: AbortSignal): Promise<WorkspaceJob> {

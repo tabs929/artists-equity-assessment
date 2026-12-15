@@ -5,8 +5,8 @@ import {
   clearJob,
   exportPath,
   getJob,
-  getSampleScript,
   getWorkbook,
+  openSample,
   removeChange,
   restoreChange,
   saveBlock,
@@ -21,7 +21,13 @@ import { ChangesTable } from "./components/ChangesTable";
 import { DetectionRunSummary } from "./components/DetectionRunSummary";
 import { ScriptPanel, type PassageEdit } from "./components/ScriptPanel";
 import { UploadPanel } from "./components/UploadPanel";
-import { reviewAnchor, type CameraChange, type JobStatus, type SourceBlock, type WorkspaceJob } from "./types";
+import {
+  reviewAnchor,
+  type CameraChange,
+  type JobStatus,
+  type SourceBlock,
+  type WorkspaceJob,
+} from "./types";
 
 const storageKey = "artists-equity.workspace";
 const uploadLimit = 10 * 1024 * 1024;
@@ -106,7 +112,9 @@ export function App() {
   const [jobId, setJobId] = useState(readWorkspace);
   const [job, setJob] = useState<WorkspaceJob | null>(null);
   const [processingJobId, setProcessingJobId] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"upload" | "clear" | "save" | "reset" | "export" | "remove" | "restore" | "passage" | null>(null);
+  const [busy, setBusy] = useState<
+    "upload" | "clear" | "save" | "reset" | "export" | "remove" | "restore" | "passage" | null
+  >(null);
   const [error, setError] = useState("");
   const [editError, setEditError] = useState("");
   const [pollError, setPollError] = useState("");
@@ -201,7 +209,7 @@ export function App() {
     setError("");
     setPollError("");
     try {
-      const next = await uploadScript(file ?? await getSampleScript(), analysis);
+      const next = file ? await uploadScript(file, analysis) : await openSample();
       rememberWorkspace(next.job_id);
       setJobId(next.job_id);
       setJob(next);
@@ -297,7 +305,11 @@ export function App() {
   function startPassageEdit(block: SourceBlock, kind: PassageEdit["kind"]) {
     if (!job || dirty || busy || (kind === "anchor" && !selectedRow)) return;
     const context = { block, workspaceRevision: job.revision };
-    setPassageEdit(kind === "anchor" ? { kind, ...context } : { kind, ...context, text: block.corrected_text ?? block.original_text });
+    setPassageEdit(
+      kind === "anchor"
+        ? { kind, ...context }
+        : { kind, ...context, text: block.corrected_text ?? block.original_text },
+    );
     setPassageError("");
     setPassageConflict(false);
     setPassageNotice("");
@@ -468,8 +480,11 @@ export function App() {
           {jobId || uploading ? <span className="site-header__title">Camera Change Review</span> : null}
           <ConnectionStatus />
           {jobId ? (
-            <button className="button button--quiet site-header__action" disabled={dirty || Boolean(busy)}
-              onClick={() => void discardWorkspace()}>
+            <button
+              className="button button--quiet site-header__action"
+              disabled={dirty || Boolean(busy)}
+              onClick={() => void discardWorkspace()}
+            >
               {busy === "clear" ? "Clearing…" : "Clear screenplay"}
             </button>
           ) : null}
@@ -492,10 +507,16 @@ export function App() {
                     {dirty ? <span className="supporting">Save or cancel edits to download Excel.</span> : null}
                   </>
                 ) : (
-                  <a className="button button--accent" href={exportPath(jobId)} onClick={(event) => {
-                    event.preventDefault();
-                    void downloadWorkbook();
-                  }}>Download Excel</a>
+                  <a
+                    className="button button--accent"
+                    href={exportPath(jobId)}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void downloadWorkbook();
+                    }}
+                  >
+                    Download Excel
+                  </a>
                 )}
               </div>
             </div>
@@ -516,10 +537,15 @@ export function App() {
           {pollError ? (
             <div className="message message--error">
               <p role="alert">{pollError}</p>
-              <button className="text-button" onClick={() => {
-                setPollError("");
-                setRefresh((value) => value + 1);
-              }}>Retry status check</button>
+              <button
+                className="text-button"
+                onClick={() => {
+                  setPollError("");
+                  setRefresh((value) => value + 1);
+                }}
+              >
+                Retry status check
+              </button>
             </div>
           ) : null}
           {job?.status === "failed" ? (
@@ -553,7 +579,10 @@ export function App() {
                   page={page}
                   target={target}
                   spans={activeSpans}
-                  onPageChange={(nextPage) => { setPage(nextPage); setTarget(null); }}
+                  onPageChange={(nextPage) => {
+                    setPage(nextPage);
+                    setTarget(null);
+                  }}
                   onAdd={startAdd}
                   addDisabled={dirty || Boolean(busy)}
                   changeAdded={saved && !selectedRow && !adding}
@@ -563,10 +592,15 @@ export function App() {
                   passageConflict={passageConflict}
                   canAnchor={Boolean(selectedRow)}
                   onEditPassage={startPassageEdit}
-                  onCorrectionText={(text) => setPassageEdit((current) => current?.kind === "correction" ? { ...current, text } : current)}
+                  onCorrectionText={(text) => setPassageEdit((current) =>
+                    current?.kind === "correction" ? { ...current, text } : current
+                  )}
                   onSaveCorrection={(correctedText) => void submitPassage({ correctedText })}
                   onSaveAnchor={(start, end) => void submitPassage({ start, end })}
-                  onCancelPassage={() => { setPassageEdit(null); setPassageError(""); }}
+                  onCancelPassage={() => {
+                    setPassageEdit(null);
+                    setPassageError("");
+                  }}
                   pendingChange={newSource && draft ? {
                     blockId: newSource.block_id,
                     description: draft.description,

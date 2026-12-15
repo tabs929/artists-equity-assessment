@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
+from .detection import SAMPLE_PDF
 from .ingest import validate_pdf_upload
 from .ingest_errors import MAX_PDF_BYTES, IngestError
 from .jobs import REVIEWABLE_STATUSES, JobService, ReviewConflict
@@ -157,25 +158,44 @@ def job_router(service: JobService, access: LiveAccess | None = None) -> APIRout
             origin is None or origin == expected
         )
 
-    @router.post("", status_code=202, response_model=WorkspaceJob)
-    async def create_job(request: Request) -> Response:
+    async def start_job(request: Request, *, sample: bool) -> Response:
         if not origin_allowed(request):
             return problem("INVALID_ORIGIN", "Upload from this review workspace.", 403)
         try:
             service.reserve_upload(request.client.host if request.client else "")
             try:
-                live = request.headers.get("x-analyze-screenplay") == "true"
+                live = not sample and request.headers.get("x-analyze-screenplay") == "true"
                 session = analysis_session(request)
                 if live and "x-detection-profile" in request.headers:
-                    return problem("INVALID_DETECTION_PROFILE", "Qwen4 is the only available model. Reload the app and try again.", 422)
-                if live and access is not None:
+                    return problem(
+                        "INVALID_DETECTION_PROFILE",
+                        "Qwen4 is the only available model. Reload the app and try again.",
+                        422,
+                    )
+                if not sample and access is not None:
                     if not access.permits(request, app_origin):
-                        return problem("ANALYSIS_ACCESS_REQUIRED", "Enter the live-analysis access code, or try the sample.", 403)
-                    if session is None:
-                        return problem("ANALYSIS_SESSION_REQUIRED", "Reload the app to start a private analysis session.", 409)
-                pdf = await read_pdf(request)
+                        return problem(
+                            "ANALYSIS_ACCESS_REQUIRED",
+                            "Enter the live-analysis access code, or try the sample.",
+                            403,
+                        )
+                    if live and session is None:
+                        return problem(
+                            "ANALYSIS_SESSION_REQUIRED",
+                            "Reload the app to start a private analysis session.",
+                            409,
+                        )
+                if sample:
+                    try:
+                        pdf = SAMPLE_PDF.read_bytes()
+                    except FileNotFoundError:
+                        return problem("SAMPLE_UNAVAILABLE", "The sample screenplay is unavailable.", 404)
+                else:
+                    pdf = await read_pdf(request)
                 snapshot, owner = service.create_job(
-                    pdf, analyze_live=live, analysis_session=session,
+                    pdf,
+                    analyze_live=live,
+                    analysis_session=session,
                     force_analysis=request.headers.get("x-refresh-analysis") == "true",
                 )
             finally:
@@ -184,11 +204,22 @@ def job_router(service: JobService, access: LiveAccess | None = None) -> APIRout
             return problem(error.code, error.message, ERROR_STATUS.get(error.code, 400))
         response = JSONResponse(snapshot.model_dump(mode="json"), status_code=202, headers=NO_STORE)
         response.set_cookie(
-            SESSION_COOKIE, owner, httponly=True, samesite="strict",
+            SESSION_COOKIE,
+            owner,
+            httponly=True,
+            samesite="strict",
             path=f"/api/jobs/{snapshot.job_id}",
             secure=request.url.scheme == "https" or bool(app_origin and app_origin.startswith("https://")),
         )
         return response
+
+    @router.post("", status_code=202, response_model=WorkspaceJob)
+    async def create_job(request: Request) -> Response:
+        return await start_job(request, sample=False)
+
+    @router.post("/sample", status_code=202, response_model=WorkspaceJob)
+    async def create_sample_job(request: Request) -> Response:
+        return await start_job(request, sample=True)
 
     @router.get("/{job_id}", response_model=WorkspaceJob)
     async def get_job(job_id: str, request: Request) -> Response:

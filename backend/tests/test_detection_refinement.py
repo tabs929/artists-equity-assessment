@@ -8,8 +8,7 @@ from app.detection_contracts import WindowChange, WindowEvidence
 from app.detection_windows import build_windows, detect_explicit, ground_change
 from app.live_detection import LiveDetector
 from app.models import SourceBlock
-from app.openrouter import OpenRouterClient, QWEN4_MODEL, QWEN4_PROVIDER
-
+from app.openrouter import QWEN4_MODEL, QWEN4_PROVIDER, OpenRouterClient
 
 # Short original examples with manually assigned categories. Each beat also
 # appears verbatim in speech, to check that an exact quote alone is insufficient.

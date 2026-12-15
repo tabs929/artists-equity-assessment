@@ -8,7 +8,9 @@ const steps: Partial<Record<JobStatus, string>> = {
 };
 
 export function AnalysisProgress({
-  job, uploading, opening,
+  job,
+  uploading,
+  opening,
 }: {
   job: WorkspaceJob | null;
   uploading: boolean;
@@ -34,10 +36,17 @@ export function AnalysisProgress({
   return (
     <section className="analysis-progress" aria-label="Screenplay analysis">
       <p role="status" className="analysis-progress__title">{label}</p>
-      <div className="progress-track" role="progressbar" aria-label="Analysis progress"
-        aria-valuenow={value} aria-valuetext={coverage}>
-        <span className={value === undefined ? "progress-fill progress-fill--indeterminate" : "progress-fill"}
-          style={value === undefined ? undefined : { width: `${value}%` }} />
+      <div
+        className="progress-track"
+        role="progressbar"
+        aria-label="Analysis progress"
+        aria-valuenow={value}
+        aria-valuetext={coverage}
+      >
+        <span
+          className={value === undefined ? "progress-fill progress-fill--indeterminate" : "progress-fill"}
+          style={value === undefined ? undefined : { width: `${value}%` }}
+        />
       </div>
       {coverage && !opening ? <p className="supporting">{coverage}</p> : null}
     </section>

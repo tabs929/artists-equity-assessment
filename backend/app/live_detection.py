@@ -10,13 +10,34 @@ from math import isfinite
 from time import monotonic
 
 from .budget import (
-    DEFAULT_DAILY_LIMIT_USD, DEFAULT_RUN_LIMIT_USD, DailyReservation, DailySpend, RunMeter,
-    request_reservation, validate_limit,
+    DEFAULT_DAILY_LIMIT_USD,
+    DEFAULT_RUN_LIMIT_USD,
+    DailyReservation,
+    DailySpend,
+    RunMeter,
+    request_reservation,
+    validate_limit,
 )
-from .detection_contracts import ContextOnlyEvidence, DetectionWindow, ProviderFailure, UsageSample, WindowResult
-from .detection_windows import build_windows, detect_explicit, ground_change, merge_candidates
+from .detection_contracts import (
+    ContextOnlyEvidence,
+    DetectionWindow,
+    ProviderFailure,
+    UsageSample,
+    WindowResult,
+)
+from .detection_windows import (
+    build_windows,
+    detect_explicit,
+    ground_change,
+    merge_candidates,
+)
 from .models import Candidate, DetectionSummary, SourceBlock
-from .openrouter import QWEN4_MODEL, QWEN4_PROVIDER, OpenRouterClient, detection_request_bytes
+from .openrouter import (
+    QWEN4_MODEL,
+    QWEN4_PROVIDER,
+    OpenRouterClient,
+    detection_request_bytes,
+)
 
 DEFAULT_MODEL = QWEN4_MODEL
 DEFAULT_PROVIDER = QWEN4_PROVIDER

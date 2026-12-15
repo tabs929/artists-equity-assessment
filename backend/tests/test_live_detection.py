@@ -4,7 +4,13 @@ from threading import Event
 
 from app import live_detection
 from app.budget import DailySpend
-from app.detection_contracts import ProviderFailure, UsageSample, WindowChange, WindowEvidence, WindowResult
+from app.detection_contracts import (
+    ProviderFailure,
+    UsageSample,
+    WindowChange,
+    WindowEvidence,
+    WindowResult,
+)
 from app.live_detection import LiveDetector, make_live_detector
 from app.models import SourceBlock
 

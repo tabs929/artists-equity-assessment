@@ -83,11 +83,15 @@ def verify_export(client, url, job):
         with ZipFile(BytesIO(response.read())) as workbook:
             ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
             metadata = ElementTree.fromstring(workbook.read("xl/workbook.xml"))
-            assert {sheet.attrib["name"] for sheet in metadata.findall(".//s:sheet", ns)} == {"Camera Changes", "Screenplay"}
+            assert [sheet.attrib["name"] for sheet in metadata.findall(".//s:sheet", ns)] == ["Camera Changes"]
             sheet = ElementTree.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
-            cells = sheet.findall(".//s:c", ns)
-            literal = {cell.findtext("s:is/s:t", namespaces=ns) for cell in cells if cell.attrib.get("t") == "inlineStr"}
-            assert {edited, "=1+1", "Confirmed"} <= literal
+            cells = {cell.attrib["r"]: cell.findtext("s:is/s:t", namespaces=ns)
+                     for cell in sheet.findall(".//s:c", ns) if cell.attrib.get("t") == "inlineStr"}
+            assert [cells[f"{column}1"] for column in "ABCDEFGH"] == [
+                "Change #", "PDF Page(s)", "Change Type", "Reviewed Excerpt", "Complete Excerpt",
+                "Description", "Scene", "Review Status",
+            ]
+            assert (cells["D2"], cells["F2"], cells["H2"]) == ("=1+1", edited, "Confirmed")
             assert not sheet.findall(".//s:f", ns)
 
 

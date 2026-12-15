@@ -11,10 +11,10 @@ const inspectWorkbook = [
   "from openpyxl import load_workbook",
   "with open(sys.argv[1], 'rb') as source:",
   "    workbook = load_workbook(source, read_only=True)",
-  "    screenplay = workbook['Screenplay'].values",
   "    changes = workbook['Camera Changes'].values",
   "    header = next(changes)",
-  "    print(json.dumps({'sheets': workbook.sheetnames, 'headers': next(screenplay), 'first': next(screenplay), 'change': next(changes)[header.index('Description')]}))",
+  "    first = next(changes)",
+  "    print(json.dumps({'sheets': workbook.sheetnames, 'headers': header[:8], 'excerpt': first[4], 'change': first[5]}))",
 ].join("\n");
 
 async function openPassageActions(script: Locator) {
@@ -25,7 +25,7 @@ async function openPassageActions(script: Locator) {
   return summary;
 }
 
-test("reviews the sample and exports the saved change and original screenplay", async ({ page }) => {
+test("reviews the sample and exports one camera changes sheet", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Try sample" }).click();
 
@@ -63,9 +63,9 @@ test("reviews the sample and exports the saved change and original screenplay", 
     }),
   );
   expect(snapshot).toEqual({
-    sheets: ["Camera Changes", "Screenplay"],
-    headers: ["S.No.", "PDF Page", "Script Line"],
-    first: [1, 1, original],
+    sheets: ["Camera Changes"],
+    headers: ["Change #", "PDF Page(s)", "Change Type", "Reviewed Excerpt", "Complete Excerpt", "Description", "Scene", "Review Status"],
+    excerpt: original,
     change: editedDescription,
   });
 

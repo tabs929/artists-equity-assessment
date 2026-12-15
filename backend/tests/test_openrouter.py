@@ -9,11 +9,11 @@ from pydantic import BaseModel, ConfigDict
 from app.detection_contracts import DetectionWindow, ProviderFailure, WindowSegment
 from app.openrouter import (
     PROMPT_VERSION,
-    RECOVERY_INSTRUCTIONS,
-    SYSTEM_PROMPT,
     QWEN4_MODEL,
     QWEN4_PROVIDER,
     QWEN_MAX_OUTPUT_TOKENS,
+    RECOVERY_INSTRUCTIONS,
+    SYSTEM_PROMPT,
     OpenRouterClient,
     detection_request_bytes,
 )

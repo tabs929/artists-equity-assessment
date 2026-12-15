@@ -69,17 +69,14 @@ def test_sample_review_exports_saved_changes_and_original_screenplay(client):
     assert export.headers["cache-control"] == "no-store"
     assert export.headers["content-disposition"] == 'attachment; filename="screenplay.xlsx"'
     workbook = load_workbook(BytesIO(export.content))
-    assert workbook.sheetnames == ["Camera Changes", "Screenplay"]
+    assert workbook.sheetnames == ["Camera Changes"]
     header, *changes = list(workbook["Camera Changes"].values)
     assert len(changes) == len(snapshot["rows"])
     assert changes[0][header.index("Description")] == "Reviewed opening"
-    excerpt_column = header.index("Reviewed excerpt") + 1
+    assert changes[0][header.index("Complete Excerpt")] == snapshot["blocks"][0]["original_text"]
+    excerpt_column = header.index("Reviewed Excerpt") + 1
     cell = workbook["Camera Changes"].cell(row=2, column=excerpt_column)
     assert (cell.value, cell.data_type) == ("=1+1", "s")
-    header, *rows = list(workbook["Screenplay"].values)
-    assert header == ("S.No.", "PDF Page", "Script Line")
-    expected = [(block["page"], line) for block in snapshot["blocks"] for line in block["original_text"].splitlines()]
-    assert rows == [(index, page, line) for index, (page, line) in enumerate(expected, start=1)]
 
     assert client.delete(path).status_code == 204
     assert client.get(export_path).status_code == 404
@@ -93,8 +90,10 @@ def test_other_pdf_is_extracted_without_mock_changes(client):
     assert snapshot["rows"] == []
     export = client.get(f"{path}/export.xlsx")
     assert export.status_code == 200
-    sheet = load_workbook(BytesIO(export.content))["Screenplay"]
-    assert (1, 1, "Morning light fills the parked van.") in sheet.values
+    assert "Morning light fills the parked van." in snapshot["blocks"][0]["original_text"]
+    workbook = load_workbook(BytesIO(export.content))
+    assert workbook.sheetnames == ["Camera Changes"]
+    assert workbook.active.max_row == 1
 
 
 def test_review_rejects_invalid_or_oversized_edits(client):
@@ -186,10 +185,13 @@ def test_block_corrections_and_reanchoring_preserve_original_evidence(client):
 
     export = client.get(f"{path}/export.xlsx")
     workbook = load_workbook(BytesIO(export.content))
-    assert workbook.sheetnames == ["Camera Changes", "Screenplay", "Script Corrections"]
-    assert (block["page"], block["block_id"], block["original_text"], correction["corrected_text"]) in workbook["Script Corrections"].values
+    assert workbook.sheetnames == ["Camera Changes"]
     header, *rows = workbook["Camera Changes"].values
-    assert any(row[header.index("Reviewed excerpt")] == "An updated" for row in rows)
+    assert any(
+        row[header.index("Reviewed Excerpt")] == "An updated"
+        and row[header.index("Complete Excerpt")] == block["original_text"]
+        for row in rows
+    )
 
 
 def test_non_sample_upload_keeps_local_cues_without_a_model(client, tmp_path):

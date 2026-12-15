@@ -2,7 +2,12 @@ import pytest
 
 from app.detection import resolve_evidence
 from app.detection_contracts import WindowChange
-from app.detection_windows import build_windows, detect_explicit, ground_change, merge_candidates
+from app.detection_windows import (
+    build_windows,
+    detect_explicit,
+    ground_change,
+    merge_candidates,
+)
 from app.models import Candidate, SourceBlock, SourceSpan
 
 

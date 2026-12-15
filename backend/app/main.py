@@ -13,7 +13,14 @@ from .ingest import scan_with_clamav
 from .jobs import JobService
 from .live_detection import make_live_detector
 from .parser_transport import parse_pdf
-from .routes import NO_STORE, LiveAccess, analysis_session, job_router, problem, set_analysis_session
+from .routes import (
+    NO_STORE,
+    LiveAccess,
+    analysis_session,
+    job_router,
+    problem,
+    set_analysis_session,
+)
 
 FRONTEND_BUILD = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -21,11 +28,12 @@ FRONTEND_BUILD = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 def create_app(
     frontend_dir: Path, *, job_service: JobService | None = None, live_access: LiveAccess | None = None,
 ) -> FastAPI:
+    app_origin = os.getenv("APP_ORIGIN")
     if job_service is None:
         mode = os.getenv("DETECTION_PROVIDER", "mock")
         if mode not in {"mock", "openrouter"}:
             raise ValueError("DETECTION_PROVIDER must be mock or openrouter.")
-        if mode == "openrouter" and live_access is None:
+        if live_access is None and (mode == "openrouter" or (app_origin or "").startswith("https://")):
             live_access = LiveAccess.from_env()
         service = JobService(
             scanner=scan_with_clamav, parser=parse_pdf, detector=detect_demo,
@@ -47,7 +55,6 @@ def create_app(
 
     app = FastAPI(title="Artists Equity", lifespan=lifespan)
     app.include_router(job_router(service, live_access))
-    app_origin = os.getenv("APP_ORIGIN")
 
     @app.get("/api/detection-config")
     def detection_config(request: Request) -> JSONResponse:

@@ -6,7 +6,13 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from .detection_contracts import ContextOnlyEvidence, DetectionWindow, PassageKind, WindowChange, WindowSegment
+from .detection_contracts import (
+    ContextOnlyEvidence,
+    DetectionWindow,
+    PassageKind,
+    WindowChange,
+    WindowSegment,
+)
 from .models import Candidate, SourceBlock, SourceSpan
 
 MAX_SEGMENT_BYTES = 1_800

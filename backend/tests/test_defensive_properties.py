@@ -4,7 +4,8 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from openpyxl import load_workbook
 from reportlab.pdfgen.canvas import Canvas
 from starlette.requests import Request
@@ -17,7 +18,6 @@ from app.openrouter import OpenRouterClient
 from app.pdf_worker import extract_blocks
 from app.routes import MAX_REQUEST_BYTES, read_bounded_body
 from app.workbook import build_workbook
-
 
 _PROPERTY_SETTINGS = settings(max_examples=24, derandomize=True, deadline=None)
 _FIXTURE = Path(__file__).parent / "fixtures" / "synthetic" / "screenplay.pdf"
@@ -147,11 +147,11 @@ def test_formula_like_workbook_values_are_literal_after_xml_cleanup(prefix, suff
     job = WorkspaceJob(
         job_id="property-test", status="completed",
         blocks=[SourceBlock(block_id="p1-b1", order=0, page=1, original_text=value)],
-        rows=[CameraChange(row_id="manual", category="other", description=value, cue="manual")],
+        rows=[CameraChange(row_id="manual", category="other", description=value, reviewed_excerpt=value, cue="manual")],
     )
 
     workbook = load_workbook(BytesIO(build_workbook(job)))
-    for cell in (workbook["Screenplay"]["C2"], workbook["Camera Changes"]["E2"]):
+    for cell in (workbook.active["D2"], workbook.active["F2"]):
         assert cell.value == expected
         assert cell.data_type == "s"
         assert cell.hyperlink is None

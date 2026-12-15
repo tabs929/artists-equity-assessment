@@ -7,20 +7,25 @@ from threading import Event
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from reportlab.pdfgen.canvas import Canvas
+from test_jobs import eventually_finished
+from test_review_api import upload_and_poll
 
 from app.budget import request_reservation
 from app.detection import SAMPLE_PDF, detect_demo
-from app.detection_contracts import ProviderFailure, UsageSample, WindowChange, WindowEvidence, WindowResult
+from app.detection_contracts import (
+    ProviderFailure,
+    UsageSample,
+    WindowChange,
+    WindowEvidence,
+    WindowResult,
+)
 from app.detection_windows import build_windows
-from app.live_detection import LiveDetector
 from app.jobs import JobService
+from app.live_detection import LiveDetector
 from app.main import create_app
 from app.openrouter import QWEN4_MODEL, QWEN4_PROVIDER, detection_request_bytes
 from app.pdf_worker import extract_blocks
 from app.routes import ANALYSIS_COOKIE
-from test_jobs import eventually_finished
-from test_review_api import upload_and_poll
-
 
 ACCESS_CODE = "test-only-review-access-code"
 LIVE_HEADERS = {"X-Analyze-Screenplay": "true", "X-Analysis-Access-Code": ACCESS_CODE}
@@ -222,8 +227,34 @@ def test_public_live_app_without_access_code_leaves_sample_available(tmp_path, m
         assert not client.get("/api/detection-config").json()["live_ready"]
         assert ANALYSIS_COOKIE not in client.cookies
         assert submit_analysis(client).status_code == 403
-        _, sample = upload_and_poll(client, SAMPLE_PDF)
+        response = client.post("/api/jobs/sample")
+        assert response.status_code == 202
+        sample = eventually_finished(client, response.json()["job_id"])
         assert sample["detection_source"] == "sample"
+
+
+def test_hosted_sample_only_processes_the_bundled_pdf(tmp_path, monkeypatch):
+    scanned = []
+    monkeypatch.setenv("APP_ORIGIN", "https://review.example")
+    monkeypatch.setenv("DETECTION_PROVIDER", "mock")
+    monkeypatch.setenv("LIVE_ANALYSIS_ACCESS_CODE", ACCESS_CODE)
+    monkeypatch.setattr("app.main.scan_with_clamav", scanned.append)
+    monkeypatch.setattr("app.main.parse_pdf", extract_blocks)
+    with TestClient(create_app(tmp_path), base_url="https://review.example") as client:
+        assert submit_analysis(client, headers={}).status_code == 403
+        assert submit_analysis(client, headers={"X-Analysis-Access-Code": "incorrect"}).status_code == 403
+        assert scanned == []
+        response = client.post(
+            "/api/jobs/sample", headers={"X-Analyze-Screenplay": "true"},
+            files={"file": (PROSE.name, PROSE.read_bytes(), "application/pdf")},
+        )
+        assert response.status_code == 202
+        assert eventually_finished(client, response.json()["job_id"])["detection_source"] == "sample"
+        assert scanned == [SAMPLE_PDF.read_bytes()]
+        response = submit_analysis(client, headers={"X-Analysis-Access-Code": ACCESS_CODE})
+        assert response.status_code == 202
+        assert eventually_finished(client, response.json()["job_id"])["status"] == "completed"
+        assert scanned[-1] == PROSE.read_bytes()
 
 
 def test_explicit_local_only_mode_accepts_loopback_and_rejects_remote_connections(tmp_path, monkeypatch):
@@ -345,12 +376,13 @@ def test_analyze_pdf_recovers_bad_quotes_through_page_164_and_exports(tmp_path, 
 
         response = client.get(f"{path}/export.xlsx")
         assert response.status_code == 200
-        sheet = load_workbook(BytesIO(response.content))["Screenplay"]
-        assert sheet.max_row == 2 * pages + 1
-        assert tuple(cell.value for cell in sheet[sheet.max_row]) == (328, 164, "A porter enters studio 164.")
+        sheet = load_workbook(BytesIO(response.content))["Camera Changes"]
+        assert sheet.max_row == len(job["rows"]) + 1
+        assert any(row[1] == "164" and "A porter enters studio 164." in (row[4] or "")
+                   for row in sheet.iter_rows(min_row=2, values_only=True))
 
 
-def test_partial_analysis_keeps_verified_rows_in_app_and_exports_full_screenplay(tmp_path):
+def test_partial_analysis_keeps_verified_rows_in_app_and_export(tmp_path):
     def fake_call(window):
         segment = window.primary[0]
         payload = {
@@ -383,13 +415,11 @@ def test_partial_analysis_keeps_verified_rows_in_app_and_exports_full_screenplay
         response = client.get(f"{path}/export.xlsx")
         assert response.status_code == 200
         workbook = load_workbook(BytesIO(response.content))
-        assert workbook.sheetnames == ["Camera Changes", "Screenplay", "Analysis Coverage"]
-        expected = [(block["page"], line) for block in job["blocks"] for line in block["original_text"].splitlines()]
-        assert list(workbook["Screenplay"].values)[1:] == [
-            (index, page, line) for index, (page, line) in enumerate(expected, start=1)
-        ]
+        assert workbook.sheetnames == ["Camera Changes"]
+        header, *rows = workbook.active.values
+        assert len(rows) == len(job["rows"])
+        assert "Morning light fills the parked van." in rows[0][header.index("Complete Excerpt")]
         assert job["detection_summary"]["unreviewed_pages"] == [1, 2]
-        assert ("PDF pages needing review", "1, 2") in workbook["Analysis Coverage"].values
 
 
 def test_clearing_a_running_live_job_prevents_another_paid_attempt(tmp_path):

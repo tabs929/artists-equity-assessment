@@ -7,7 +7,7 @@ import struct
 from collections.abc import Callable
 from time import monotonic
 
-from app.ingest_errors import IngestError, MAX_PDF_BYTES
+from app.ingest_errors import MAX_PDF_BYTES, IngestError
 
 CHUNK_BYTES = 64 * 1024
 SCAN_TIMEOUT_SECONDS = 15

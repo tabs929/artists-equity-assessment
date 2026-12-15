@@ -14,7 +14,10 @@ from uuid import uuid4
 from .detection_contracts import DetectionWindow, UsageSample
 from .models import DetectionSummary
 from .openrouter import (
-    QWEN4_MODEL, QWEN_INPUT_USD_PER_MILLION, QWEN_MAX_OUTPUT_TOKENS, QWEN_OUTPUT_USD_PER_MILLION,
+    QWEN4_MODEL,
+    QWEN_INPUT_USD_PER_MILLION,
+    QWEN_MAX_OUTPUT_TOKENS,
+    QWEN_OUTPUT_USD_PER_MILLION,
 )
 
 DEFAULT_RUN_LIMIT_USD = Decimal("0.30")
