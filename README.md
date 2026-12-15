@@ -12,11 +12,11 @@ docker compose up --build --wait --wait-timeout 220
 
 Open [the local app](http://127.0.0.1:8000). Both `/api/health` and `/healthz` return `{"status":"ok"}`. Stop the app with `docker compose down`.
 
-Compose starts a private ClamAV scanner and a network-isolated PDF parser. Allow time for the scanner to load or refresh its signatures on first boot. The ClamAV image supports both ARM64 and x86-64.
+Compose starts a private ClamAV scanner and a network-isolated PDF parser. Allow time for the scanner to load or refresh its signatures on first boot. The ClamAV image uses x86-64, so ARM hosts need x86-64 Docker emulation.
 
 ## Host a reviewer demo
 
-Run the same Compose stack on a Linux VM. Oracle Cloud Always Free offers an Ampere A1 VM with up to 2 OCPUs and 12 GB of memory within the documented free allowance, subject to availability in the account’s home region. [Oracle Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+Run the same Compose stack on a Linux VM. Oracle Cloud Always Free offers an ARM-based Ampere A1 VM with up to 2 OCPUs and 12 GB of memory within the documented free allowance, subject to availability in the account’s home region. Enable x86-64 Docker emulation on that VM before starting Compose. [Oracle Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
 
 Keep port 8000 bound to localhost. Put an HTTPS reverse proxy with reviewer authentication in front of the app, set `APP_ORIGIN` to the exact HTTPS origin, and keep `LIVE_ANALYSIS_LOCAL_ONLY=false`. Keep the host’s `.env` private and preserve the `analysis_usage` volume across releases. Start in mock mode and verify the sample and Excel export through the hosted URL before enabling live analysis.
 

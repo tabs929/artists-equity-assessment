@@ -80,10 +80,10 @@ jobs:
             image=$(docker inspect --format '{{.Image}}' "$container")
             docker image save --output "$RUNNER_TEMP/image-scan/$service.tar" "$image"
             echo "Scanning $service runtime image ($image)"
-            docker run --rm --cap-drop ALL --security-opt no-new-privileges \
-              -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
+            docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+              -v "$RUNNER_TEMP/trivy-cache:/cache" \
               -v "$RUNNER_TEMP/image-scan:/images:ro" \
-              "$TRIVY_IMAGE" image --input "/images/$service.tar" \
+              "$TRIVY_IMAGE" --cache-dir /cache image --input "/images/$service.tar" \
               --scanners vuln --severity HIGH,CRITICAL --no-progress --exit-code 1 || scan_status=1
           done
           exit "$scan_status"
