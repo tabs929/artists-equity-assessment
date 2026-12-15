@@ -64,6 +64,8 @@ jobs:
         run: npm run test:e2e
       - name: Verify uploads fail closed during a scanner outage
         run: |
+          # Earlier tests share one client address. Start this check with a fresh rate-limit window.
+          docker compose up --detach --no-deps --force-recreate --wait --wait-timeout 40 app
           docker compose stop clamav
           python backend/tests/smoke_compose.py --expect-scanner-unavailable
       - name: Scan app, parser and ClamAV runtime images for high and critical advisories
@@ -72,8 +74,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/trivy-cache" "$RUNNER_TEMP/image-scan"
           scan_status=0
           for service in app parser clamav; do
-            image=$(docker compose images -q "$service")
-            test -n "$image"
+            # ClamAV is stopped by the outage test. Inspect its container for the full sha256: image reference.
+            container=$(docker compose ps --all --quiet "$service")
+            test -n "$container"
+            image=$(docker inspect --format '{{.Image}}' "$container")
             docker image save --output "$RUNNER_TEMP/image-scan/$service.tar" "$image"
             echo "Scanning $service runtime image ($image)"
             docker run --rm --cap-drop ALL --security-opt no-new-privileges \

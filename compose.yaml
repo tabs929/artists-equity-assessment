@@ -63,8 +63,7 @@ services:
       timeout: 3s
       retries: 6
   clamav:
-    image: clamav/clamav:1.5
-    platform: linux/amd64
+    image: clamav/clamav:1.5-debian13-slim
     environment:
       CLAMD_STARTUP_TIMEOUT: "120"
       CLAMD_CONF_StreamMaxLength: 10M
