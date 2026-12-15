@@ -29,9 +29,11 @@ type Props = {
   onChange: (draft: ChangeDraft) => void;
   onSave: (confirm?: boolean) => void;
   onReset: () => void;
+  onViewEvidence?: () => void;
+  onRemove: () => void;
 };
 
-export function ChangeEditor({ draft, dirty, busy, conflict, saved, onChange, onSave, onReset }: Props) {
+export function ChangeEditor({ draft, dirty, busy, conflict, saved, onChange, onSave, onReset, onViewEvidence, onRemove }: Props) {
   const canSubmit = !busy && !conflict && Boolean(draft.description.trim());
   const detailsDisabled = busy || conflict;
   function updateCoverage(update: Partial<CoverageSuggestion>) {
@@ -41,9 +43,7 @@ export function ChangeEditor({ draft, dirty, busy, conflict, saved, onChange, on
 
   return (
     <section className="panel change-editor" aria-labelledby="editor-title">
-      <div className="panel-heading">
-        <h2 id="editor-title">Edit camera change</h2>
-      </div>
+      <h2 id="editor-title" className="visually-hidden">Edit camera change</h2>
       <form className="panel-body editor-form" onSubmit={(event) => {
         event.preventDefault();
         if (canSubmit && dirty) onSave();
@@ -53,6 +53,11 @@ export function ChangeEditor({ draft, dirty, busy, conflict, saved, onChange, on
           <textarea required maxLength={4000} rows={2} value={draft.description} disabled={busy}
             onChange={(event) => onChange({ ...draft, description: event.target.value })} />
         </label>
+        {onViewEvidence ? (
+          <button className="text-button editor-evidence" type="button" disabled={busy} onClick={onViewEvidence}>
+            View evidence
+          </button>
+        ) : null}
         <details className="change-details">
           <summary>Change details</summary>
           <div className="editor-form">
@@ -107,12 +112,14 @@ export function ChangeEditor({ draft, dirty, busy, conflict, saved, onChange, on
               onClick={() => onSave(true)}>Save and confirm</button>
           ) : (
             <button type="button" className="button button--secondary" disabled={busy || conflict}
-              onClick={() => onChange({ ...draft, review_status: "needs_review" })}>Mark for review</button>
+              onClick={() => onChange({ ...draft, review_status: "needs_review" })}>Mark unconfirmed</button>
           )}
           {dirty || conflict ? (
             <button className="text-button" type="button" disabled={busy} onClick={onReset}>Reset edits</button>
           ) : null}
           {saved && !dirty ? <span className="supporting" role="status">Changes saved.</span> : null}
+          <button type="button" className="text-button remove-change" disabled={busy || dirty || conflict}
+            onClick={onRemove}>Remove change</button>
         </div>
       </form>
     </section>

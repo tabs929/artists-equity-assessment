@@ -61,6 +61,15 @@ function HighlightedPassage({ block, spans }: { block: SourceBlock; spans: Sourc
   return pieces;
 }
 
+function revealInPaper(paper: HTMLElement, evidence: HTMLElement) {
+  const viewportTop = paper.getBoundingClientRect().top + paper.clientTop;
+  const bounds = evidence.getBoundingClientRect();
+  const top = bounds.top - viewportTop;
+  const bottom = bounds.bottom - viewportTop;
+  if (top < 0 || bounds.height > paper.clientHeight) paper.scrollTop += top;
+  else if (bottom > paper.clientHeight) paper.scrollTop += bottom - paper.clientHeight;
+}
+
 export function ScriptPanel({
   blocks, page, target, spans, onPageChange, onAdd, addDisabled, changeAdded, pendingChange,
   passageEdit, passageError, passageBusy, passageConflict, canAnchor, onEditPassage,
@@ -80,26 +89,31 @@ export function ScriptPanel({
   const currentIndex = pages.indexOf(currentPage);
   const targetRef = useRef<HTMLDivElement>(null);
   const paperRef = useRef<HTMLDivElement>(null);
-  const wasAdding = useRef(false);
-  const adding = pendingChange !== null;
-  const editing = adding || passageEdit !== null;
+  const editingKind = pendingChange ? "add" : passageEdit ? "passage" : null;
+  const previousEdit = useRef<typeof editingKind>(null);
+  const editing = editingKind !== null;
   const anchorInput = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (adding) return;
-    if (targetRef.current) targetRef.current.scrollIntoView({ block: "nearest" });
-    else if (paperRef.current) paperRef.current.scrollTop = 0;
-  }, [target, currentPage, adding]);
-
-  useEffect(() => {
-    if (wasAdding.current && !adding) {
-      targetRef.current?.querySelector<HTMLButtonElement>(".add-passage")?.focus();
+    const finishedEdit = previousEdit.current;
+    previousEdit.current = editingKind;
+    const paper = paperRef.current;
+    if (editingKind || !paper) return;
+    const block = targetRef.current;
+    if (!block) {
+      paper.scrollTop = 0;
+      return;
     }
-    wasAdding.current = adding;
-  }, [adding]);
+
+    const trigger = finishedEdit ? block.querySelector<HTMLElement>(
+      finishedEdit === "add" ? ".add-camera-change" : ".passage-actions > summary",
+    ) : null;
+    trigger?.focus({ preventScroll: true });
+    revealInPaper(paper, trigger ?? block.querySelector("mark") ?? block);
+  }, [target, currentPage, editingKind]);
 
   return (
-    <section className="panel script-panel" aria-labelledby="script-title">
+    <section className="panel script-panel" id="screenplay-pane" tabIndex={-1} aria-labelledby="script-title">
       <div className="panel-heading">
         <h2 id="script-title">Screenplay</h2>
         {currentIndex >= 0 ? (
@@ -124,100 +138,109 @@ export function ScriptPanel({
       </div>
       {changeAdded ? <p className="script-notice" role="status">Camera change added.</p> : null}
       {currentIndex >= 0 ? (
-        <div className="script-paper" ref={paperRef} aria-label={`Script page ${currentPage}`}>
-          {pageGroups.get(currentPage)?.map((block) => (
-            <div
-              key={block.block_id}
-              ref={block.block_id === target?.blockId ? targetRef : undefined}
-              className={block.block_id === target?.blockId ? "script-block target-block" : "script-block"}
-            >
-              <p><HighlightedPassage block={block} spans={spans} /></p>
-              {block.corrected_text !== null ? (
-                <details className="original-passage">
-                  <summary>Original text</summary>
-                  <p>{block.original_text}</p>
-                </details>
-              ) : null}
-              {passageEdit?.block.block_id === block.block_id ? (
-                <form className="editor-form inline-change"
-                  aria-label={passageEdit.kind === "correction" ? "Correct script passage" : "Move change to passage"}
-                  onSubmit={(event) => {
+        <div className="script-paper" ref={paperRef} role="region" tabIndex={0} aria-label={`Script page ${currentPage}`}>
+          <div className="script-page">
+            {pageGroups.get(currentPage)?.map((block) => (
+              <div
+                key={block.block_id}
+                ref={block.block_id === target?.blockId ? targetRef : undefined}
+                className={block.block_id === target?.blockId ? "script-block target-block" : "script-block"}
+              >
+                <p><HighlightedPassage block={block} spans={spans} /></p>
+                {block.corrected_text != null ? (
+                  <details className="original-passage">
+                    <summary>Original text</summary>
+                    <p>{block.original_text}</p>
+                  </details>
+                ) : null}
+                {passageEdit?.block.block_id === block.block_id ? (
+                  <form className="editor-form inline-change"
+                    aria-label={passageEdit.kind === "correction" ? "Correct script passage" : "Move change to passage"}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (passageBusy || passageConflict) return;
+                      if (passageEdit.kind === "correction") {
+                        onSaveCorrection(passageEdit.text);
+                      } else if (anchorInput.current) {
+                        const { value, selectionStart, selectionEnd } = anchorInput.current;
+                        const hasSelection = selectionStart !== selectionEnd;
+                        const start = hasSelection ? Array.from(value.slice(0, selectionStart)).length : 0;
+                        const end = hasSelection ? Array.from(value.slice(0, selectionEnd)).length : Array.from(value).length;
+                        onSaveAnchor(start, end);
+                      }
+                    }}>
+                    {passageEdit.kind === "correction" ? (
+                      <label>Corrected script text
+                        <textarea autoFocus rows={4} maxLength={16000} value={passageEdit.text}
+                          disabled={passageBusy} onChange={(event) => onCorrectionText(event.target.value)} />
+                      </label>
+                    ) : (
+                      <label>Evidence text
+                        <textarea ref={anchorInput} rows={4} autoFocus readOnly
+                          value={block.corrected_text ?? block.original_text} aria-describedby="anchor-instructions" />
+                        <span className="supporting" id="anchor-instructions">Select the exact words, or leave the text unselected to use the whole passage.</span>
+                      </label>
+                    )}
+                    {passageError ? <p className="inline-change-error" role="alert">{passageError}</p> : null}
+                    <div className="actions">
+                      <button className="button button--primary" disabled={passageBusy || passageConflict}>
+                        {passageBusy ? "Saving…" : passageEdit.kind === "correction" ? "Save correction" : "Save new evidence"}
+                      </button>
+                      {passageEdit.kind === "correction" && block.corrected_text !== null ? (
+                        <button type="button" className="text-button" disabled={passageBusy || passageConflict}
+                          onClick={() => onSaveCorrection(null)}>Restore original text</button>
+                      ) : null}
+                      <button type="button" className="button button--secondary" disabled={passageBusy}
+                        onClick={onCancelPassage}>Cancel</button>
+                    </div>
+                  </form>
+                ) : pendingChange?.blockId === block.block_id ? (
+                  <form className="editor-form inline-change" aria-label="Add camera change" onSubmit={(event) => {
                     event.preventDefault();
-                    if (passageBusy || passageConflict) return;
-                    if (passageEdit.kind === "correction") {
-                      onSaveCorrection(passageEdit.text);
-                    } else if (anchorInput.current) {
-                      const { value, selectionStart, selectionEnd } = anchorInput.current;
-                      const hasSelection = selectionStart !== selectionEnd;
-                      const start = hasSelection ? Array.from(value.slice(0, selectionStart)).length : 0;
-                      const end = hasSelection ? Array.from(value.slice(0, selectionEnd)).length : Array.from(value).length;
-                      onSaveAnchor(start, end);
-                    }
+                    if (pendingChange.description.trim() && !pendingChange.busy) pendingChange.onSave();
                   }}>
-                  {passageEdit.kind === "correction" ? (
-                    <label>Corrected script text
-                      <textarea autoFocus rows={4} maxLength={16000} value={passageEdit.text}
-                        disabled={passageBusy} onChange={(event) => onCorrectionText(event.target.value)} />
+                    <label>
+                      What should the camera do?
+                      <textarea required autoFocus rows={2} maxLength={4000} disabled={pendingChange.busy}
+                        placeholder="Cut to the person entering the room"
+                        value={pendingChange.description}
+                        onChange={(event) => pendingChange.onChange(event.target.value)} />
                     </label>
-                  ) : (
-                    <label>Evidence text
-                      <textarea ref={anchorInput} rows={4} autoFocus readOnly
-                        value={block.corrected_text ?? block.original_text} aria-describedby="anchor-instructions" />
-                      <span className="supporting" id="anchor-instructions">Select the exact words, or leave the text unselected to use the whole passage.</span>
-                    </label>
-                  )}
-                  {passageError ? <p className="inline-change-error" role="alert">{passageError}</p> : null}
-                  <div className="actions">
-                    <button className="button button--primary" disabled={passageBusy || passageConflict}>
-                      {passageBusy ? "Saving…" : passageEdit.kind === "correction" ? "Save correction" : "Save new evidence"}
-                    </button>
-                    {passageEdit.kind === "correction" && block.corrected_text !== null ? (
-                      <button type="button" className="text-button" disabled={passageBusy || passageConflict}
-                        onClick={() => onSaveCorrection(null)}>Restore original text</button>
-                    ) : null}
-                    <button type="button" className="button button--secondary" disabled={passageBusy}
-                      onClick={onCancelPassage}>Cancel</button>
+                    {pendingChange.error ? <p className="inline-change-error" role="alert">{pendingChange.error}</p> : null}
+                    <div className="actions">
+                      <button className="button button--primary"
+                        disabled={pendingChange.busy || !pendingChange.description.trim()}>
+                        {pendingChange.busy ? "Adding…" : "Add change"}
+                      </button>
+                      <button type="button" className="button button--secondary" onClick={pendingChange.onCancel}
+                        disabled={pendingChange.busy}>Cancel</button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="passage-toolbar">
+                    <button type="button" className="text-button add-camera-change" disabled={addDisabled}
+                      aria-label={`Add camera change here, page ${block.page}: ${block.original_text.trim().slice(0, 72)}`}
+                      onClick={() => onAdd(block)}>Add camera change here</button>
+                    <details className="passage-actions" name="screenplay-passage-actions">
+                      <summary aria-label={`More passage actions, page ${block.page}: ${block.original_text.trim().slice(0, 72)}`}>
+                        More
+                      </summary>
+                      <div className="passage-action-list">
+                        <button type="button" className="text-button" disabled={addDisabled}
+                          aria-label={`Correct passage, page ${block.page}: ${block.original_text.trim().slice(0, 72)}`}
+                          onClick={() => onEditPassage(block, "correction")}>Correct text</button>
+                        {canAnchor ? (
+                          <button type="button" className="text-button" disabled={addDisabled}
+                            aria-label={`Move selected change here, page ${block.page}: ${block.original_text.trim().slice(0, 72)}`}
+                            onClick={() => onEditPassage(block, "anchor")}>Move change here</button>
+                        ) : null}
+                      </div>
+                    </details>
                   </div>
-                </form>
-              ) : pendingChange?.blockId === block.block_id ? (
-                <form className="editor-form inline-change" aria-label="Add camera change" onSubmit={(event) => {
-                  event.preventDefault();
-                  if (pendingChange.description.trim() && !pendingChange.busy) pendingChange.onSave();
-                }}>
-                  <label>
-                    What should the camera do?
-                    <textarea required autoFocus rows={2} maxLength={4000} disabled={pendingChange.busy}
-                      placeholder="Cut to the person entering the room"
-                      value={pendingChange.description}
-                      onChange={(event) => pendingChange.onChange(event.target.value)} />
-                  </label>
-                  {pendingChange.error ? <p className="inline-change-error" role="alert">{pendingChange.error}</p> : null}
-                  <div className="actions">
-                    <button className="button button--primary"
-                      disabled={pendingChange.busy || !pendingChange.description.trim()}>
-                      {pendingChange.busy ? "Adding…" : "Add change"}
-                    </button>
-                    <button type="button" className="button button--secondary" onClick={pendingChange.onCancel}
-                      disabled={pendingChange.busy}>Cancel</button>
-                  </div>
-                </form>
-              ) : (
-                <div className="passage-actions">
-                  <button type="button" className="text-button add-passage" disabled={addDisabled}
-                    aria-label={`Add camera change here, page ${block.page}: ${block.original_text.trim().slice(0, 72)}`}
-                    onClick={() => onAdd(block)}>Add camera change here</button>
-                  <button type="button" className="text-button add-passage" disabled={addDisabled}
-                    aria-label={`Correct passage, page ${block.page}: ${block.original_text.trim().slice(0, 72)}`}
-                    onClick={() => onEditPassage(block, "correction")}>Correct text</button>
-                  {canAnchor ? (
-                    <button type="button" className="text-button add-passage" disabled={addDisabled}
-                      aria-label={`Move selected change here, page ${block.page}: ${block.original_text.trim().slice(0, 72)}`}
-                      onClick={() => onEditPassage(block, "anchor")}>Move change here</button>
-                  ) : null}
-                </div>
-              )}
-            </div>
-          ))}
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
         <p className="empty panel-body">This job has no extracted script text.</p>

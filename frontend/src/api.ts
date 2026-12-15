@@ -1,6 +1,6 @@
 import type { CameraChange, DetectionConfig, SourceSpan, WorkspaceJob } from "./types";
 
-export type LiveAnalysisOptions = { accessCode: string; fresh: boolean };
+export type LiveAnalysisOptions = { accessCode: string };
 
 export type ChangeDraft = Pick<CameraChange,
   "description" | "review_status" | "category" | "scene_label" | "scene_heading" |
@@ -46,7 +46,6 @@ export async function uploadScript(
   if (analysis) {
     headers.set("X-Analyze-Screenplay", "true");
     if (analysis.accessCode) headers.set("X-Analysis-Access-Code", analysis.accessCode);
-    if (analysis.fresh) headers.set("X-Refresh-Analysis", "true");
   }
   return (await request("/api/jobs", {
     method: "POST",

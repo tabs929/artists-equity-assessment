@@ -18,7 +18,7 @@ import {
 import { AnalysisProgress } from "./components/AnalysisProgress";
 import { ChangeEditor } from "./components/ChangeEditor";
 import { ChangesTable } from "./components/ChangesTable";
-import { AnalysisDetails, DetectionRunSummary } from "./components/DetectionRunSummary";
+import { DetectionRunSummary } from "./components/DetectionRunSummary";
 import { ScriptPanel, type PassageEdit } from "./components/ScriptPanel";
 import { UploadPanel } from "./components/UploadPanel";
 import { reviewAnchor, type CameraChange, type JobStatus, type SourceBlock, type WorkspaceJob } from "./types";
@@ -122,6 +122,7 @@ export function App() {
   const [removedId, setRemovedId] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [editConflict, setEditConflict] = useState(false);
+  const [screenplayName, setScreenplayName] = useState("");
   const [page, setPage] = useState<number | null>(null);
   const [target, setTarget] = useState<{ blockId: string } | null>(null);
   const clearing = busy === "clear";
@@ -141,6 +142,7 @@ export function App() {
   }, [jobId, openingReview]);
 
   const blocks = job?.blocks;
+  const pageCount = useMemo(() => new Set((blocks ?? []).map((block) => block.page)).size, [blocks]);
   const blockById = useMemo(
     () => new Map((blocks ?? []).map((block) => [block.block_id, block])),
     [blocks],
@@ -151,7 +153,8 @@ export function App() {
   const rowDirty = Boolean(draft && savedDraft && JSON.stringify(draft) !== JSON.stringify(savedDraft));
   const dirty = adding || passageEdit !== null || rowDirty;
   const selectedAnchor = selectedRow ? reviewAnchor(selectedRow) : undefined;
-  const activeSpans = selectedAnchor ? [selectedAnchor] : [];
+  const activeSpans = useMemo(() => selectedAnchor ? [selectedAnchor] : [], [selectedAnchor]);
+  const evidenceBlock = selectedAnchor ? blockById.get(selectedAnchor.block_id) : undefined;
 
   useEffect(() => {
     if (!jobId || clearing) return;
@@ -173,6 +176,7 @@ export function App() {
           rememberWorkspace(null);
           setJobId(null);
           setJob(null);
+          setScreenplayName("");
           setProcessingJobId(null);
           setError(error.message);
         } else {
@@ -201,6 +205,7 @@ export function App() {
       rememberWorkspace(next.job_id);
       setJobId(next.job_id);
       setJob(next);
+      setScreenplayName(file?.name.replace(/\.pdf$/i, "").trim() || "");
       setProcessingJobId(next.job_id);
       setSelectedId(null);
       setDraft(null);
@@ -237,6 +242,7 @@ export function App() {
     rememberWorkspace(null);
     setJobId(null);
     setJob(null);
+    setScreenplayName("");
     setProcessingJobId(null);
     setPollError("");
     setPassageNotice("");
@@ -246,6 +252,20 @@ export function App() {
   function navigateTo(block: SourceBlock) {
     setPage(block.page);
     setTarget({ blockId: block.block_id });
+  }
+
+  function viewEvidence(block: SourceBlock) {
+    navigateTo(block);
+    focusScreenplay(true);
+  }
+
+  function focusScreenplay(showEvidence = false) {
+    window.requestAnimationFrame(() => {
+      const panel = document.getElementById("screenplay-pane");
+      const evidence = showEvidence ? panel?.querySelector("mark") : null;
+      (evidence ?? panel)?.scrollIntoView({ block: evidence ? "center" : "start" });
+      panel?.focus({ preventScroll: true });
+    });
   }
 
   function chooseRow(row: CameraChange, revision = job?.revision ?? null) {
@@ -445,136 +465,150 @@ export function App() {
       <header className="site-header">
         <div className="site-header__inner">
           <span className="brand">Artists Equity</span>
+          {jobId || uploading ? <span className="site-header__title">Camera Change Review</span> : null}
           <ConnectionStatus />
+          {jobId ? (
+            <button className="button button--quiet site-header__action" disabled={dirty || Boolean(busy)}
+              onClick={() => void discardWorkspace()}>
+              {busy === "clear" ? "Clearing…" : "Clear screenplay"}
+            </button>
+          ) : null}
         </div>
       </header>
-      <main className="workspace">
-        <div className="workspace-heading">
-          <h1>Camera Change Review</h1>
-          {jobId ? (
-            <div className="actions workspace-actions">
-              {reviewable ? (
-                busy || dirty ? (
+      <main className={showProgress ? "workspace workspace--analyzing" : "workspace"}>
+        <div className="workspace-content">
+          {reviewable && jobId && job ? (
+            <div className="workspace-heading">
+              <div className="workspace-heading__title">
+                <h1>{screenplayName || (job.detection_source === "sample" ? "Sample screenplay" : "Screenplay review")}</h1>
+                <p className="supporting">{pageCount} {pageCount === 1 ? "page" : "pages"} with text · {job.rows.length} camera {job.rows.length === 1 ? "change" : "changes"}</p>
+              </div>
+              <div className="actions workspace-actions">
+                {busy || dirty ? (
                   <>
-                    <button className="button button--primary" disabled>
+                    <button className="button button--accent" disabled>
                       {busy === "export" ? "Preparing Excel…" : "Download Excel"}
                     </button>
                     {dirty ? <span className="supporting">Save or cancel edits to download Excel.</span> : null}
                   </>
                 ) : (
-                  <a
-                    className="button button--primary"
-                    href={exportPath(jobId)}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      void downloadWorkbook();
-                    }}
-                  >Download Excel</a>
-                )
+                  <a className="button button--accent" href={exportPath(jobId)} onClick={(event) => {
+                    event.preventDefault();
+                    void downloadWorkbook();
+                  }}>Download Excel</a>
+                )}
+              </div>
+            </div>
+          ) : null}
+          {error ? <p className="message message--error" role="alert">{error}</p> : null}
+          {passageNotice ? <p className="message" role="status">{passageNotice}</p> : null}
+          {!jobId ? (
+            <div className="landing-content" hidden={uploading}>
+              <UploadPanel
+                busy={uploading}
+                maxBytes={uploadLimit}
+                onUpload={(file, analysis) => void openScript(file, analysis)}
+                onSample={() => void openScript()}
+              />
+            </div>
+          ) : null}
+          {showProgress ? <AnalysisProgress job={job} uploading={uploading} opening={openingReview} /> : null}
+          {pollError ? (
+            <div className="message message--error">
+              <p role="alert">{pollError}</p>
+              <button className="text-button" onClick={() => {
+                setPollError("");
+                setRefresh((value) => value + 1);
+              }}>Retry status check</button>
+            </div>
+          ) : null}
+          {job?.status === "failed" ? (
+            <div className="message message--error" role="alert">
+              <strong>Couldn’t open the screenplay</strong>
+              <p>{job.error_summary ?? "Open a new screenplay to try again."}{job.error_page ? ` (PDF page ${job.error_page})` : ""}</p>
+            </div>
+          ) : null}
+          {job && reviewable ? (
+            <div className="review-content">
+              {job.status === "partial" ? (
+                <DetectionRunSummary
+                  pages={job.detection_summary?.unreviewed_pages ?? []}
+                  note={job.error_code === "UNVERIFIED_EVIDENCE" ? null : job.error_summary}
+                  onPage={(nextPage) => {
+                    if (!adding && !passageEdit) {
+                      setPage(nextPage);
+                      setTarget(null);
+                      focusScreenplay();
+                    }
+                  }}
+                />
               ) : null}
-              <button className="button button--secondary" disabled={dirty || Boolean(busy)} onClick={() => void discardWorkspace()}>
-                {busy === "clear" ? "Clearing…" : "Clear script"}
-              </button>
+              <nav className="mobile-review-nav" aria-label="Review panels">
+                <a href="#screenplay-pane">Screenplay</a>
+                <a href="#camera-changes-pane">Camera changes</a>
+              </nav>
+              <div className="review-layout">
+                <ScriptPanel
+                  blocks={job.blocks}
+                  page={page}
+                  target={target}
+                  spans={activeSpans}
+                  onPageChange={(nextPage) => { setPage(nextPage); setTarget(null); }}
+                  onAdd={startAdd}
+                  addDisabled={dirty || Boolean(busy)}
+                  changeAdded={saved && !selectedRow && !adding}
+                  passageEdit={passageEdit}
+                  passageError={passageError}
+                  passageBusy={busy === "passage"}
+                  passageConflict={passageConflict}
+                  canAnchor={Boolean(selectedRow)}
+                  onEditPassage={startPassageEdit}
+                  onCorrectionText={(text) => setPassageEdit((current) => current?.kind === "correction" ? { ...current, text } : current)}
+                  onSaveCorrection={(correctedText) => void submitPassage({ correctedText })}
+                  onSaveAnchor={(start, end) => void submitPassage({ start, end })}
+                  onCancelPassage={() => { setPassageEdit(null); setPassageError(""); }}
+                  pendingChange={newSource && draft ? {
+                    blockId: newSource.block_id,
+                    description: draft.description,
+                    error: editError,
+                    busy: busy === "save",
+                    onChange: (description) => setDraft({ ...draft, description }),
+                    onSave: () => void submitEdit(),
+                    onCancel: () => void resetEdits(),
+                  } : null}
+                />
+                <div className="review-main" id="camera-changes-pane" tabIndex={-1}>
+                  <ChangesTable
+                    rows={job.rows}
+                    blockById={blockById}
+                    selectedId={selectedId}
+                    disabled={dirty || Boolean(busy)}
+                    removed={removedId !== null}
+                    onSelect={chooseRow}
+                    onUndo={() => { if (removedId) void changeRemoval(removedId, "restore"); }}
+                  />
+                  {selectedRow && draft ? (
+                    <>
+                      {editError ? <p className="message message--error" role="alert">{editError}</p> : null}
+                      <ChangeEditor
+                        draft={draft}
+                        dirty={rowDirty}
+                        busy={Boolean(busy) || passageEdit !== null}
+                        conflict={editConflict}
+                        saved={saved}
+                        onChange={(value) => { setDraft(value); setSaved(false); }}
+                        onSave={(confirm) => void submitEdit(confirm)}
+                        onReset={() => void resetEdits()}
+                        onViewEvidence={evidenceBlock ? () => viewEvidence(evidenceBlock) : undefined}
+                        onRemove={() => void changeRemoval(selectedRow.row_id, "remove")}
+                      />
+                    </>
+                  ) : null}
+                </div>
+              </div>
             </div>
           ) : null}
         </div>
-        {error ? <p className="message message--error" role="alert">{error}</p> : null}
-        {passageNotice ? <p className="message" role="status">{passageNotice}</p> : null}
-        {!jobId ? (
-          <div hidden={uploading}>
-            <UploadPanel
-              busy={uploading}
-              onUpload={(file, analysis) => void openScript(file, analysis)}
-              onSample={() => void openScript()}
-            />
-          </div>
-        ) : null}
-        {showProgress ? <AnalysisProgress job={job} uploading={uploading} opening={openingReview} /> : null}
-        {pollError ? (
-          <div className="message message--error">
-            <p role="alert">{pollError}</p>
-            <button className="text-button" onClick={() => {
-              setPollError("");
-              setRefresh((value) => value + 1);
-            }}>Retry status check</button>
-          </div>
-        ) : null}
-        {job?.status === "failed" ? (
-          <div className="message message--error" role="alert">
-            <strong>Couldn’t open the screenplay</strong>
-            <p>{job.error_summary ?? "Clear this script and try again."}{job.error_page ? ` (PDF page ${job.error_page})` : ""}</p>
-          </div>
-        ) : null}
-        {job && reviewable ? (
-          <div className="review-content">
-            {job.status === "partial" ? (
-              <DetectionRunSummary
-                pages={job.detection_summary?.unreviewed_pages ?? []}
-                note={job.error_code === "UNVERIFIED_EVIDENCE" ? null : job.error_summary}
-                onPage={(nextPage) => { if (!adding && !passageEdit) { setPage(nextPage); setTarget(null); } }}
-              />
-            ) : null}
-            {job.detection_summary ? <AnalysisDetails summary={job.detection_summary} /> : null}
-            <div className="review-layout">
-              <div className="review-main">
-                <ChangesTable
-                  rows={job.rows}
-                  blockById={blockById}
-                  selectedId={selectedId}
-                  disabled={dirty || Boolean(busy)}
-                  removed={removedId !== null}
-                  onSelect={chooseRow}
-                  onRemove={(rowId) => void changeRemoval(rowId, "remove")}
-                  onUndo={() => { if (removedId) void changeRemoval(removedId, "restore"); }}
-                />
-                {selectedRow && draft ? (
-                  <>
-                    {editError ? <p className="message message--error" role="alert">{editError}</p> : null}
-                    <ChangeEditor
-                      draft={draft}
-                      dirty={rowDirty}
-                      busy={Boolean(busy) || passageEdit !== null}
-                      conflict={editConflict}
-                      saved={saved}
-                      onChange={(value) => { setDraft(value); setSaved(false); }}
-                      onSave={(confirm) => void submitEdit(confirm)}
-                      onReset={() => void resetEdits()}
-                    />
-                  </>
-                ) : null}
-              </div>
-              <ScriptPanel
-                blocks={job.blocks}
-                page={page}
-                target={target}
-                spans={activeSpans}
-                onPageChange={(nextPage) => { setPage(nextPage); setTarget(null); }}
-                onAdd={startAdd}
-                addDisabled={dirty || Boolean(busy)}
-                changeAdded={saved && !selectedRow && !adding}
-                passageEdit={passageEdit}
-                passageError={passageError}
-                passageBusy={busy === "passage"}
-                passageConflict={passageConflict}
-                canAnchor={Boolean(selectedRow)}
-                onEditPassage={startPassageEdit}
-                onCorrectionText={(text) => setPassageEdit((current) => current?.kind === "correction" ? { ...current, text } : current)}
-                onSaveCorrection={(correctedText) => void submitPassage({ correctedText })}
-                onSaveAnchor={(start, end) => void submitPassage({ start, end })}
-                onCancelPassage={() => { setPassageEdit(null); setPassageError(""); }}
-                pendingChange={newSource && draft ? {
-                  blockId: newSource.block_id,
-                  description: draft.description,
-                  error: editError,
-                  busy: busy === "save",
-                  onChange: (description) => setDraft({ ...draft, description }),
-                  onSave: () => void submitEdit(),
-                  onCancel: () => void resetEdits(),
-                } : null}
-              />
-            </div>
-          </div>
-        ) : null}
       </main>
     </>
   );

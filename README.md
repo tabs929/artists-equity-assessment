@@ -16,9 +16,9 @@ Compose starts a private ClamAV scanner and a network-isolated PDF parser. Allow
 
 ## Try the review workflow
 
-At [localhost:8000](http://127.0.0.1:8000), choose **Try sample**. The app sends the synthetic screenplay through the same scanner and parser as a regular upload. Select a change to highlight its evidence and edit its description. Open **Change details** to edit the category, scene, locations, coverage, reviewed excerpt, or notes. Use **Save and confirm** to finish a review, and **Needs review only** to find remaining rows.
+At [localhost:8000](http://127.0.0.1:8000), choose **Try sample**. The app sends the synthetic screenplay through the same scanner and parser as a regular upload. Select a change to highlight its evidence and edit its description. Open **Change details** to edit the category, scene, locations, coverage, reviewed excerpt, or notes. Use **Save and confirm** to approve a change. The list marks only confirmed changes, and the filter can show confirmed or unconfirmed changes.
 
-Choose **Add camera change here** beside a script passage, enter the camera direction, and select **Add change**. **Undo removal** restores the most recently removed change. Use **Correct text** to save a revision and flag changes linked to that passage. With a change selected, use **Move change here** to select the exact evidence or use the whole passage. The original evidence remains available for audit.
+Open **More** beside a passage beside a script passage to add a change, correct the text, or move a selected change. Save the edit to keep the revised text and flag linked changes for review. **View evidence** jumps to the highlighted passage. To remove a change, select it and use **Remove change** in the editor. **Undo removal** restores the most recently removed change. The original evidence remains available for audit.
 
 Save or cancel drafts before clicking **Download Excel**. The workbook includes **Camera Changes** with saved review data and the original **Screenplay** for reference. Saved text edits add a **Script Corrections** sheet, and incomplete runs include **Analysis Coverage**.
 
@@ -36,7 +36,7 @@ Choose a local PDF and click **Analyze PDF** when authorized to share its extrac
 
 Qwen4 recovers interrupted or unverified windows in smaller ranges. Before each paid request, the app reserves against `LIVE_ANALYSIS_RUN_LIMIT_USD` (default `$0.30`) and `LIVE_ANALYSIS_DAILY_LIMIT_USD` (default `$1.00`, resetting at midnight UTC). The daily allowance is stored in a SQLite ledger on the `analysis_usage` volume. Keep the volume across upgrades. A request with missing usage retains its reservation. `LIVE_ANALYSIS_DEADLINE_SECONDS` (default `120`) stops new requests after that point and lets in-flight requests settle. Verified rows remain available when a limit stops a run.
 
-Uploading the same PDF in the same browser session reopens existing results or joins the active job. **Analysis settings** offers an explicit fresh-run option after a job finishes. **Clear script** deletes the workspace and its reusable results.
+Uploading the same PDF in the same browser session automatically reopens existing results or joins the active job. **Clear screenplay** deletes the workspace and its reusable results.
 
 From `backend/`, run the offline sample evaluation:
 

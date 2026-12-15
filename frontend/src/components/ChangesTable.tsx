@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { reviewAnchor, type CameraChange, type SourceBlock } from "../types";
+import { reviewAnchor, type CameraChange, type ReviewStatus, type SourceBlock } from "../types";
 
 type Props = {
   rows: CameraChange[];
@@ -8,27 +8,27 @@ type Props = {
   disabled: boolean;
   removed: boolean;
   onSelect: (row: CameraChange) => void;
-  onRemove: (rowId: string) => void;
   onUndo: () => void;
 };
 
 export function ChangesTable({
-  rows, blockById, selectedId, disabled, removed, onSelect, onRemove, onUndo,
+  rows, blockById, selectedId, disabled, removed, onSelect, onUndo,
 }: Props) {
-  const [needsReview, setNeedsReview] = useState(false);
-  const pending = rows.filter((row) => row.review_status === "needs_review");
-  const visible = needsReview ? pending : rows;
+  const [filter, setFilter] = useState<"all" | ReviewStatus>("all");
+  const visible = filter === "all" ? rows : rows.filter((row) => row.review_status === filter);
   return (
     <section className="panel changes-panel" aria-labelledby="changes-title">
       <div className="panel-heading">
         <div className="pane-title">
           <h2 id="changes-title">Camera changes</h2>
-          <span className="supporting">{rows.length} {rows.length === 1 ? "change" : "changes"}</span>
+          {filter !== "all" ? <span className="supporting">{visible.length} of {rows.length}</span> : null}
         </div>
-        <label className="review-filter">
-          <input type="checkbox" checked={needsReview} onChange={(event) => setNeedsReview(event.target.checked)} />
-          Needs review only
-        </label>
+        <select className="review-filter" aria-label="Filter camera changes" value={filter}
+          onChange={(event) => setFilter(event.target.value as "all" | ReviewStatus)}>
+          <option value="all">All changes</option>
+          <option value="needs_review">Unconfirmed</option>
+          <option value="confirmed">Confirmed</option>
+        </select>
       </div>
       {removed ? (
         <div className="table-notice">
@@ -43,7 +43,6 @@ export function ChangesTable({
               <tr>
                 <th scope="col">Page</th>
                 <th scope="col">Camera change</th>
-                <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
@@ -52,7 +51,7 @@ export function ChangesTable({
                 const page = anchor ? blockById.get(anchor.block_id)?.page : undefined;
                 return (
                   <tr key={row.row_id} data-selected={row.row_id === selectedId}>
-                    <td>{page ?? "—"}</td>
+                    <td><span className="change-page">{page ?? "—"}</span></td>
                     <td>
                       <button
                         className="change-link"
@@ -63,16 +62,9 @@ export function ChangesTable({
                       >
                         {row.description}
                       </button>
-                    </td>
-                    <td>
-                      <div className="change-row-tools">
-                        <span className="review-status" data-status={row.review_status}>
-                          {row.review_status === "confirmed" ? "Confirmed" : "Needs review"}
-                        </span>
-                        <button type="button" className="text-button remove-change" disabled={disabled}
-                          aria-label={`Remove change ${index + 1}: ${row.description}`}
-                          onClick={() => onRemove(row.row_id)}>Remove</button>
-                      </div>
+                      {row.review_status === "confirmed" ? (
+                        <span className="confirmed-change"><span aria-hidden="true">✓</span> Confirmed</span>
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -81,7 +73,8 @@ export function ChangesTable({
           </table>
         </div>
       ) : (
-        <p className="empty panel-body">{needsReview ? "No changes waiting for review." : "No camera changes yet. Add one beside a line in the script."}</p>
+        <p className="empty panel-body">{filter === "all" ? "No camera changes yet. Add one beside a line in the screenplay."
+          : filter === "confirmed" ? "No confirmed changes yet." : "All changes have been confirmed."}</p>
       )}
     </section>
   );

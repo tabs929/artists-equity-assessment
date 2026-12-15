@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const backend = fileURLToPath(new URL("../../backend/", import.meta.url));
 const prosePDF = fileURLToPath(new URL("../../backend/tests/fixtures/synthetic/prose.pdf", import.meta.url));
@@ -16,6 +16,14 @@ const inspectWorkbook = [
   "    header = next(changes)",
   "    print(json.dumps({'sheets': workbook.sheetnames, 'headers': next(screenplay), 'first': next(screenplay), 'change': next(changes)[header.index('Description')]}))",
 ].join("\n");
+
+async function openPassageActions(script: Locator) {
+  const summary = script.getByText("More", { exact: true }).first();
+  if (!await summary.evaluate((element) => (element.parentElement as HTMLDetailsElement).open)) {
+    await summary.click();
+  }
+  return summary;
+}
 
 test("reviews the sample and exports the saved change and original screenplay", async ({ page }) => {
   await page.goto("/");
@@ -80,7 +88,7 @@ test("reviews the sample and exports the saved change and original screenplay", 
   await expect(page.getByRole("textbox", { name: "Camera change", exact: true }))
     .toHaveValue("A newer camera change from another editor");
 
-  await page.getByRole("button", { name: "Clear script" }).click();
+  await page.getByRole("button", { name: "Clear screenplay" }).click();
   await expect(page.getByRole("button", { name: "Try sample" })).toBeVisible();
 });
 
@@ -96,13 +104,21 @@ test("corrects a passage and moves reviewed evidence without changing original e
   await expect(page.getByText("Changes saved.")).toBeVisible();
 
   const script = page.getByRole("region", { name: "Screenplay" });
+  await openPassageActions(script);
   await script.getByRole("button", { name: /Correct passage, page 1: INT\. PARKED VAN/ }).click();
   await script.getByLabel("Corrected script text").fill("INT. 🚐 PARKED VAN - DAY");
   await expect(page.getByRole("button", { name: "Download Excel" })).toBeDisabled();
   await script.getByRole("button", { name: "Save correction" }).click();
   await expect(page.getByText("Script text saved.")).toBeVisible();
-  await expect(firstRow.locator("xpath=ancestor::tr")).toContainText("Needs review");
+  const correctedRow = firstRow.locator("xpath=ancestor::tr");
+  await expect(correctedRow).not.toContainText("Confirmed");
+  await page.getByLabel("Filter camera changes").selectOption("confirmed");
+  await expect(correctedRow).toHaveCount(0);
+  await page.getByLabel("Filter camera changes").selectOption({ label: "Unconfirmed" });
+  await expect(correctedRow).toBeVisible();
+  await page.getByLabel("Filter camera changes").selectOption("all");
 
+  await openPassageActions(script);
   await script.getByRole("button", { name: /Move selected change here, page 1: INT\. PARKED VAN/ }).click();
   const passage = script.getByLabel("Evidence text");
   await passage.evaluate((input: HTMLTextAreaElement) => {
@@ -122,6 +138,7 @@ test("corrects a passage and moves reviewed evidence without changing original e
   });
 
   // A conflict refresh must never silently rebase an older row draft.
+  await openPassageActions(script);
   await script.getByRole("button", { name: /Correct passage, page 1: INT\. PARKED VAN/ }).click();
   const rowPath = `/api/jobs/${jobId}/changes/${job.rows[0].row_id}`;
   const otherSave = await page.request.patch(rowPath, { data: {
@@ -145,9 +162,11 @@ test("adds a camera change next to the script with one field and supports undo",
   await page.goto("/");
   await page.getByRole("button", { name: "Try sample" }).click();
   const script = page.getByRole("region", { name: "Screenplay" });
+  await expect(script).toBeVisible({ timeout: 30_000 });
   const addHere = script.getByRole("button", { name: /Add camera change here, page 1: INT\. PARKED VAN/ });
   await expect(addHere).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("columnheader")).toHaveText(["Page", "Camera change", "Status"]);
+  await expect(page.getByRole("columnheader")).toHaveText(["Page", "Camera change"]);
+  await expect(page.getByRole("table", { name: "Camera changes" })).not.toContainText("Needs review");
 
   await addHere.click();
   const form = script.getByRole("form", { name: "Add camera change" });
@@ -164,7 +183,7 @@ test("adds a camera change next to the script with one field and supports undo",
   await form.getByRole("button", { name: "Add change", exact: true }).click();
 
   const selected = page.getByRole("row").filter({ hasText: "Open on a shared view of the van" });
-  await expect(selected).toContainText("Needs review");
+  await expect(selected).not.toContainText("Confirmed");
   await expect(selected.getByRole("cell").first()).toHaveText("1");
   await expect(script.getByText("Camera change added.", { exact: true })).toBeVisible();
   await expect(form).toHaveCount(0);
@@ -177,16 +196,13 @@ test("adds a camera change next to the script with one field and supports undo",
   await expect(editor.getByRole("textbox")).toHaveCount(1);
   await editor.getByRole("button", { name: "Save and confirm" }).click();
   await expect(selected).toContainText("Confirmed");
-  const openingChange = page.getByRole("button", { name: /Review change 1:/ });
-  const openingText = (await openingChange.textContent())?.trim() ?? "";
-  await openingChange.click();
-  await selected.getByRole("button", { name: /Remove change .*Open on a shared view of the van/ }).click();
+  await editor.getByRole("button", { name: "Remove change", exact: true }).click();
   await expect(selected).toHaveCount(0);
-  await expect(editor.getByRole("textbox", { name: "Camera change" })).toHaveValue(openingText);
+  await expect(editor).toHaveCount(0);
   await page.getByRole("button", { name: "Undo removal" }).click();
   await expect(selected).toContainText("Confirmed");
-  await expect(editor.getByRole("textbox", { name: "Camera change" })).toHaveValue(openingText);
-  await page.getByLabel("Needs review only").check();
+  await expect(editor.getByRole("textbox", { name: "Camera change" })).toHaveValue("Open on a shared view of the van");
+  await page.getByLabel("Filter camera changes").selectOption({ label: "Unconfirmed" });
   await expect(selected).toHaveCount(0);
 });
 
@@ -213,7 +229,7 @@ test("analyzes an uploaded PDF and handles an unavailable workspace", async ({ p
   await expect(page.getByRole("alert")).toHaveText("This script workspace is unavailable.");
   await expect(page).toHaveURL("/");
 
-  await page.getByRole("button", { name: "Clear script" }).click();
+  await page.getByRole("button", { name: "Clear screenplay" }).click();
   await expect(page.getByRole("button", { name: "Try sample" })).toBeVisible();
 });
 
@@ -230,7 +246,7 @@ async function mockQwenConfig(page: Page, accessCodeRequired = false) {
   );
 }
 
-test("Qwen4 analysis sends the invite code and explicit fresh-run choice", async ({ page }) => {
+test("Qwen4 uploads send the invite code and use automatic analysis reuse", async ({ page }) => {
   await mockQwenConfig(page, true);
   await page.route("**/api/jobs", (route) =>
     route.fulfill({ status: 422, json: { message: "Test upload intercepted." } }),
@@ -238,13 +254,13 @@ test("Qwen4 analysis sends the invite code and explicit fresh-run choice", async
 
   await page.goto("/");
   const analyze = page.getByRole("button", { name: "Analyze PDF" });
+  await expect(page.getByLabel("Analysis model")).toHaveCount(0);
   await expect(analyze).toBeDisabled();
-  await expect(page.getByText(/Qwen4 analysis sends extracted text to OpenRouter/)).toBeVisible();
   await page.getByLabel("Screenplay PDF").setInputFiles(prosePDF);
   await expect(analyze).toBeDisabled();
   await page.getByLabel("Analysis access code").fill("synthetic-invite-code-for-tests");
-  await page.getByText("Analysis settings", { exact: true }).click();
-  await page.getByLabel("Start a new paid analysis if results already exist").check();
+  await expect(page.getByText("Analysis settings", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Analysis sends extracted screenplay text to OpenRouter/)).toHaveCount(0);
   const submitted = page.waitForResponse((response) =>
     response.url().endsWith("/api/jobs") && response.request().method() === "POST",
   );
@@ -252,8 +268,86 @@ test("Qwen4 analysis sends the invite code and explicit fresh-run choice", async
   const headers = (await submitted).request().headers();
   expect(headers["x-analyze-screenplay"]).toBe("true");
   expect(headers["x-analysis-access-code"]).toBe("synthetic-invite-code-for-tests");
-  expect(headers["x-refresh-analysis"]).toBe("true");
+  expect(headers["x-refresh-analysis"]).toBeUndefined();
   expect(headers["x-detection-profile"]).toBeUndefined();
+});
+
+test("landing keeps the header, title and upload panel clear at wide and narrow widths", async ({ page }) => {
+  await mockQwenConfig(page, true);
+  await page.goto("/");
+  const header = page.getByRole("banner");
+  const title = page.getByRole("heading", { name: "Camera change review" });
+  const upload = page.getByRole("form", { name: "Open a screenplay" });
+  await page.getByLabel("Screenplay PDF").setInputFiles({
+    name: "A-long-screenplay-filename-without-spaces-for-the-upload-layout-test.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7"),
+  });
+  await expect(page.getByLabel("Analysis access code")).toBeVisible();
+  for (const width of [1280, 820, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 });
+    const [headerBox, titleBox, uploadBox] = await Promise.all([
+      header.boundingBox(), title.boundingBox(), upload.boundingBox(),
+    ]);
+    if (!headerBox || !titleBox || !uploadBox) throw new Error("Landing layout is not visible.");
+    expect(titleBox.y).toBeGreaterThan(headerBox.y + headerBox.height);
+    expect(uploadBox.y).toBeGreaterThan(headerBox.y + headerBox.height);
+    if (width <= 768) expect(uploadBox.y).toBeGreaterThan(titleBox.y + titleBox.height);
+    else expect(uploadBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+test("the landing picker validates dropped files and shows the invite field after a PDF is selected", async ({ page }) => {
+  await mockQwenConfig(page, true);
+  await page.goto("/");
+  const picker = page.getByLabel("Screenplay PDF");
+  const invite = page.getByLabel("Analysis access code");
+  const analyze = page.getByRole("button", { name: "Analyze PDF", exact: true });
+  await picker.focus();
+  await expect(picker).toBeFocused();
+  await expect(invite).toHaveCount(0);
+
+  async function drop(name: string, type: string) {
+    const transfer = await page.evaluateHandle(({ name, type }) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["%PDF-1.7"], name, { type }));
+      return data;
+    }, { name, type });
+    await picker.dispatchEvent("drop", { dataTransfer: transfer });
+    await transfer.dispose();
+  }
+
+  await drop("notes.txt", "text/plain");
+  await expect(page.getByRole("alert")).toHaveText("Choose one non-empty PDF.");
+  await expect(analyze).toBeDisabled();
+  await expect(invite).toHaveCount(0);
+
+  await drop("Evening rehearsal.PDF", "application/pdf");
+  await expect(page.getByText("Evening rehearsal.PDF", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(analyze).toBeDisabled();
+  await invite.fill("synthetic-invite-code-for-tests");
+  await expect(analyze).toBeEnabled();
+});
+
+async function expectFullWorkspaceBackground(page: Page, background: string) {
+  for (const size of [{ width: 1800, height: 1050 }, { width: 390, height: 1000 }]) {
+    await page.setViewportSize(size);
+    const main = page.getByRole("main");
+    const bounds = await main.boundingBox();
+    expect(bounds?.x).toBe(0);
+    expect(bounds?.width).toBe(size.width);
+    expect((bounds?.y ?? 0) + (bounds?.height ?? 0)).toBeGreaterThanOrEqual(size.height);
+    await expect(main).toHaveCSS("background-color", background);
+  }
+}
+
+test("the landing background spans the viewport beyond the centered content", async ({ page }) => {
+  await mockQwenConfig(page);
+  await page.goto("/");
+  await expectFullWorkspaceBackground(page, "rgb(241, 242, 237)");
+  await expect(page.getByRole("region", { name: "Camera change review" })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 test("the sample is available when PDF analysis is disabled", async ({ page }) => {
@@ -288,7 +382,9 @@ test("analysis opens the review smoothly and keeps only an actionable coverage n
       failed_windows: 0,
       skipped_windows: 0,
       unreviewed_pages: [163, 164],
+      elapsed_ms: 1200,
       reported_cost_usd: "0.38",
+      accounted_cost_usd: "0.38",
     },
   };
   let finished = false;
@@ -306,19 +402,63 @@ test("analysis opens the review smoothly and keeps only an actionable coverage n
   await page.getByRole("button", { name: "Analyze PDF" }).click();
   const meter = page.getByRole("progressbar", { name: "Analysis progress" });
   await expect(page.getByText("Finding camera changes…", { exact: true })).toBeVisible();
-  await expect(meter).toHaveAttribute("aria-valuenow", "77");
-  await expect(page.getByText(/script windows analyzed/)).toHaveCount(0);
+  await expect(meter).toHaveAttribute("aria-valuenow", "67");
+  await expect(page.getByText("2 of 3 sections processed")).toBeVisible();
+  await expectFullWorkspaceBackground(page, "rgb(22, 24, 25)");
+  const loading = page.getByRole("region", { name: "Screenplay analysis" });
+  await expect(loading).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(loading).toHaveCSS("border-top-width", "0px");
 
   finished = true;
   await expect(page.getByText("Opening your review…", { exact: true })).toBeVisible();
   await expect(meter).toHaveAttribute("aria-valuenow", "100");
+  await expect(page.getByRole("main")).toHaveCSS("background-color", "rgb(22, 24, 25)");
   await expect(page.getByRole("region", { name: "Screenplay" })).toBeVisible();
   await expect(meter).toHaveCount(0);
-  await expect(page.getByText(/OpenRouter reported cost/)).toHaveCount(0);
+  await expectFullWorkspaceBackground(page, "rgb(241, 242, 237)");
+  await expect(page.getByText("Analysis details", { exact: true })).toHaveCount(0);
   const notice = page.getByRole("complementary", { name: "Pages to review" });
   await expect(notice.getByText("Some pages need review")).toBeVisible();
   await notice.getByText("Show affected pages").click();
   await expect(notice).toContainText("PDF pages 163–164");
   await notice.getByRole("button", { name: "Open first page" }).click();
   await expect(page.getByLabel("PDF page", { exact: true })).toHaveValue("163");
+});
+
+test("mobile reviewers can reach selected evidence with a keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route(/\/api\/jobs\/[^/]+$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const job = await response.json();
+    if (job.status === "completed") {
+      job.blocks.push(...Array.from({ length: 24 }, (_, index) => ({
+        block_id: `mobile-paragraph-${index}`, order: job.blocks.length + index, page: 1,
+        original_text: "A beat passes as the crew waits for daylight.\nNo one moves from their mark.",
+        corrected_text: null, revision: 0,
+      })));
+    }
+    return route.fulfill({ response, json: job });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try sample" }).click();
+
+  const navigation = page.getByRole("navigation", { name: "Review panels" });
+  const screenplay = page.getByRole("region", { name: "Screenplay" });
+  const changes = page.getByRole("region", { name: "Camera changes", exact: true });
+  await expect(navigation).toBeVisible({ timeout: 30_000 });
+  await expect(screenplay).toBeVisible();
+  await expect(changes).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect((await changes.boundingBox())?.y).toBeGreaterThan((await screenplay.boundingBox())?.y ?? Infinity);
+
+  await navigation.getByRole("link", { name: "Camera changes", exact: true }).press("Enter");
+  await changes.getByRole("button", { name: /Review change 1:/ }).press("Enter");
+  const viewEvidence = page.getByRole("button", { name: "View evidence", exact: true });
+  await viewEvidence.press("Enter");
+  await expect(screenplay).toBeFocused();
+  const evidence = screenplay.locator("mark");
+  await expect(evidence).toHaveText(original);
+  await expect(evidence).toBeInViewport({ ratio: 1 });
 });
